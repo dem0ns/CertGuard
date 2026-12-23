@@ -1,0 +1,972 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		029455435AB77B2628833402 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = EDE733894599926978BF131B /* Localizable.strings */; };
+		0547AC4FAFABEA7F3E7080B6 /* TLSHandshakeInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 852FFD902FC6D02C5E03E168 /* TLSHandshakeInspector.swift */; };
+		091E102D4C8EE1962908315A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = CC50D7AECBCEBA75539CE8E5 /* Assets.xcassets */; };
+		097C40B88F51C4F21E3B823A /* CertGuardViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB5E0864F1AD540FB1BA203B /* CertGuardViewModel.swift */; };
+		0C8E46DB380C0909BD9501EA /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 9637F42F4489A2F0CA709E4D /* InfoPlist.strings */; };
+		195E63FCB985D4B01F9660BB /* CertGuardPacketTunnel.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 4024D3E8F809699C6A030DF8 /* CertGuardPacketTunnel.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		1BE3D9E885BECCD0AB1A72B2 /* ThreatActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF9183502F2DE8D781D9B4A7 /* ThreatActivityAttributes.swift */; };
+		1CDA79B12D59BF466A5827B8 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 98CF6BB34873C407FA2404DE /* InfoPlist.strings */; };
+		1CE5B478E5EFEE3EED271B17 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 732ED5FEB332FF43511787C1 /* PrivacyInfo.xcprivacy */; };
+		1FE7E4317445427D4525040B /* CertGuardConstants.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB166F25F0B977ABBEF7FD5 /* CertGuardConstants.swift */; };
+		207107F0D5F7040079B02C27 /* SecurityEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9065DA25C9862AF07EFDD76F /* SecurityEvent.swift */; };
+		24E99BD47921FD369E3A12F3 /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E43E818BBA66D1AF936CDB5F /* DashboardView.swift */; };
+		294260E9CABC5F4503C63612 /* CertGuardApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 316F0CC31E5260044FD7D111 /* CertGuardApp.swift */; };
+		32ECB7756E0C6F444D6A72D3 /* LogsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C594D2818BAAC6B0D5E69FAA /* LogsView.swift */; };
+		3601B155C64F3D210720D804 /* SocketSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FE9B546CA8ECE804CB93032 /* SocketSupport.swift */; };
+		3E43CE1D3DB10E3D0538C9E1 /* CertGuardViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB5E0864F1AD540FB1BA203B /* CertGuardViewModel.swift */; };
+		3F9492DD14FAD948B1E4F7DC /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = EDE733894599926978BF131B /* Localizable.strings */; };
+		438490D1B8AC8FA9A6CEF885 /* ASN1Parser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D81D9304E71E9C6390D0AE8 /* ASN1Parser.swift */; };
+		46A8C8160A025FE14BA74748 /* CertGuardLocalization.swift in Sources */ = {isa = PBXBuildFile; fileRef = DABCA16B615BDADD90ECACA9 /* CertGuardLocalization.swift */; };
+		495FD10F7BA7AE8B2EBA5AF1 /* CertGuardLocalization.swift in Sources */ = {isa = PBXBuildFile; fileRef = DABCA16B615BDADD90ECACA9 /* CertGuardLocalization.swift */; };
+		49D37F3E29DB421E7AF12E0D /* TLSHandshakeInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 852FFD902FC6D02C5E03E168 /* TLSHandshakeInspector.swift */; };
+		4BDDD45B048240FFEE422D6B /* PacketTunnelProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71B17D188CCB2F14DA71655A /* PacketTunnelProvider.swift */; };
+		537F16D561495392B9F19A6F /* LogsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C594D2818BAAC6B0D5E69FAA /* LogsView.swift */; };
+		57F8F87C6C40911BFC69703B /* SocketSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FE9B546CA8ECE804CB93032 /* SocketSupport.swift */; };
+		5B76D3B9938F36AFE6841A6D /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 9637F42F4489A2F0CA709E4D /* InfoPlist.strings */; };
+		5CBD6BFF4E15EBE83361E664 /* CertGuardWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = FB0D3617F91B4C5FA9195F85 /* CertGuardWidgets.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		5D70818DEDC3A0BE36EC35B0 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E651910CF69D144D6B7F02D /* SettingsView.swift */; };
+		6734844E4192B789F53E962A /* ThreatActivityController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7783A9412C4A4BC9653564D /* ThreatActivityController.swift */; };
+		6D04B3558CA8762A9919ECA0 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 98CF6BB34873C407FA2404DE /* InfoPlist.strings */; };
+		71568E7033B430B527601860 /* ASN1Parser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D81D9304E71E9C6390D0AE8 /* ASN1Parser.swift */; };
+		734A35D6EC2225CF6478F1B0 /* ThreatActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF9183502F2DE8D781D9B4A7 /* ThreatActivityAttributes.swift */; };
+		7855D384E94F6CAF36F48038 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = EDE733894599926978BF131B /* Localizable.strings */; };
+		7C7BCD94D401AC7E4C9F36FF /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = EDE733894599926978BF131B /* Localizable.strings */; };
+		7CFB13358BBA228DB1BCB2B8 /* CertGuardLocalization.swift in Sources */ = {isa = PBXBuildFile; fileRef = DABCA16B615BDADD90ECACA9 /* CertGuardLocalization.swift */; };
+		8A0AAD9CD813F47E96EADCA1 /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E43E818BBA66D1AF936CDB5F /* DashboardView.swift */; };
+		8B0993A59CA3025C432DAD36 /* ThreatActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF9183502F2DE8D781D9B4A7 /* ThreatActivityAttributes.swift */; };
+		8D0237420378064CB5E6E2F3 /* ThreatActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF9183502F2DE8D781D9B4A7 /* ThreatActivityAttributes.swift */; };
+		933CC0D2264CF6E44F9D330A /* CertGuardWidgetsBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44938CEC7F0103598AA9A197 /* CertGuardWidgetsBundle.swift */; };
+		9562DFB3354BA31785B8339C /* TLSHandshakeInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 852FFD902FC6D02C5E03E168 /* TLSHandshakeInspector.swift */; };
+		9BA66F8C8478F91ED30C0CA7 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = CC50D7AECBCEBA75539CE8E5 /* Assets.xcassets */; };
+		A0F52D6B207A048A7748A458 /* CertGuardConstants.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB166F25F0B977ABBEF7FD5 /* CertGuardConstants.swift */; };
+		A1EB70DDAB58A95869AEEB7B /* CertGuardLocalization.swift in Sources */ = {isa = PBXBuildFile; fileRef = DABCA16B615BDADD90ECACA9 /* CertGuardLocalization.swift */; };
+		A53108EA675A22237CD115E1 /* HostVerifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5522E1119B4DFA7DD631705E /* HostVerifier.swift */; };
+		A7418969AD38066D3E3553DD /* TLSHandshakeInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 852FFD902FC6D02C5E03E168 /* TLSHandshakeInspector.swift */; };
+		A88176EA629A5934DA3094B2 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E651910CF69D144D6B7F02D /* SettingsView.swift */; };
+		AC0A728658A132F9B83EEA4A /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 0F1BB252B2239C63D4F26E7A /* InfoPlist.strings */; };
+		ACE86F4288BC917BDC31FBB0 /* CertGuardApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 316F0CC31E5260044FD7D111 /* CertGuardApp.swift */; };
+		B26E04FF95095E9031C77537 /* CertGuardConstants.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB166F25F0B977ABBEF7FD5 /* CertGuardConstants.swift */; };
+		BC6462AEB8BED491A7D75505 /* ASN1Parser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D81D9304E71E9C6390D0AE8 /* ASN1Parser.swift */; };
+		BCCB0A0EA9BD34E435DFBAF0 /* SecurityEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9065DA25C9862AF07EFDD76F /* SecurityEvent.swift */; };
+		C1D2ACF0C8B7FE72CB2439C1 /* SocketSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FE9B546CA8ECE804CB93032 /* SocketSupport.swift */; };
+		C42A9DD051E89CF87E1DFFF1 /* ThreatActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF9183502F2DE8D781D9B4A7 /* ThreatActivityAttributes.swift */; };
+		C6707B59713E7B207B863EDD /* ThreatActivityController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7783A9412C4A4BC9653564D /* ThreatActivityController.swift */; };
+		C67A95AEE33B7A89DE29D287 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 732ED5FEB332FF43511787C1 /* PrivacyInfo.xcprivacy */; };
+		C6E156D8744FE33578345DA5 /* CertGuardMacPacketTunnel.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = E99E1CA1F1D71BEAF3367471 /* CertGuardMacPacketTunnel.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		CB71254B8B459EA8777AD157 /* SocketSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FE9B546CA8ECE804CB93032 /* SocketSupport.swift */; };
+		CCE2F6364AAF60D76ED971D6 /* CertGuardConstants.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB166F25F0B977ABBEF7FD5 /* CertGuardConstants.swift */; };
+		CE910EA4B48965BB371F0D64 /* HostVerifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5522E1119B4DFA7DD631705E /* HostVerifier.swift */; };
+		D140DE6CBE90855E3BAA7F8A /* FullTunnelEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5667D7988A6C8C26B48F43BF /* FullTunnelEngine.swift */; };
+		D8FC294A0A8541D8915A0992 /* PacketTunnelProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71B17D188CCB2F14DA71655A /* PacketTunnelProvider.swift */; };
+		DB1C03D891E38588680AE0D4 /* SecurityEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9065DA25C9862AF07EFDD76F /* SecurityEvent.swift */; };
+		E2500298DE918FF7D4DB032E /* ASN1Parser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D81D9304E71E9C6390D0AE8 /* ASN1Parser.swift */; };
+		E51163619E05152236F67767 /* SecurityEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9065DA25C9862AF07EFDD76F /* SecurityEvent.swift */; };
+		E67BD097DFBD09B54559FB29 /* FullTunnelEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5667D7988A6C8C26B48F43BF /* FullTunnelEngine.swift */; };
+		F010741F9B218B728549DBD6 /* ThreatActivityController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7783A9412C4A4BC9653564D /* ThreatActivityController.swift */; };
+		FCB82E6302778B252198C49A /* ThreatActivityController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7783A9412C4A4BC9653564D /* ThreatActivityController.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		15450153FD57FF1FF7D01AD2 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 146AB437690D011579DD4103 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A63BA12085169C7D7084EB95;
+			remoteInfo = CertGuardMacPacketTunnel;
+		};
+		B37F780331536B17ADF90E68 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 146AB437690D011579DD4103 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = EF6487A034B81FC65727675D;
+			remoteInfo = CertGuardWidgets;
+		};
+		E40305BE69DD93A92729D639 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 146AB437690D011579DD4103 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B03659072B511857F115AFF2;
+			remoteInfo = CertGuardPacketTunnel;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		414883668E4C29A0FFE0F569 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				195E63FCB985D4B01F9660BB /* CertGuardPacketTunnel.appex in Embed Foundation Extensions */,
+				5CBD6BFF4E15EBE83361E664 /* CertGuardWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F789665D3434A06FEFD34034 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				C6E156D8744FE33578345DA5 /* CertGuardMacPacketTunnel.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		1967E646C76A5F313043F448 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		1E651910CF69D144D6B7F02D /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		2D81D9304E71E9C6390D0AE8 /* ASN1Parser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ASN1Parser.swift; sourceTree = "<group>"; };
+		316F0CC31E5260044FD7D111 /* CertGuardApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CertGuardApp.swift; sourceTree = "<group>"; };
+		4024D3E8F809699C6A030DF8 /* CertGuardPacketTunnel.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = CertGuardPacketTunnel.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		44938CEC7F0103598AA9A197 /* CertGuardWidgetsBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CertGuardWidgetsBundle.swift; sourceTree = "<group>"; };
+		4FE9B546CA8ECE804CB93032 /* SocketSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocketSupport.swift; sourceTree = "<group>"; };
+		5522E1119B4DFA7DD631705E /* HostVerifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostVerifier.swift; sourceTree = "<group>"; };
+		5667D7988A6C8C26B48F43BF /* FullTunnelEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FullTunnelEngine.swift; sourceTree = "<group>"; };
+		71B17D188CCB2F14DA71655A /* PacketTunnelProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PacketTunnelProvider.swift; sourceTree = "<group>"; };
+		732ED5FEB332FF43511787C1 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		78AC30477B5EECB99C712780 /* CertGuard.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = CertGuard.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		852FFD902FC6D02C5E03E168 /* TLSHandshakeInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TLSHandshakeInspector.swift; sourceTree = "<group>"; };
+		8D4F33283A7526FF9F0A96C1 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
+		8E33D6DC6D68599E059C17D4 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		9065DA25C9862AF07EFDD76F /* SecurityEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecurityEvent.swift; sourceTree = "<group>"; };
+		AF9183502F2DE8D781D9B4A7 /* ThreatActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreatActivityAttributes.swift; sourceTree = "<group>"; };
+		BF1E0FA185747EFAD6DD8F5A /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		C594D2818BAAC6B0D5E69FAA /* LogsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogsView.swift; sourceTree = "<group>"; };
+		CA82EF3239E35481AA8EA2E0 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		CC50D7AECBCEBA75539CE8E5 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		D34A0BF8A43C35815A6C44DD /* CertGuardMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CertGuardMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D3AC5B8D81D7F61F1970990C /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		DABCA16B615BDADD90ECACA9 /* CertGuardLocalization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CertGuardLocalization.swift; sourceTree = "<group>"; };
+		DB5E0864F1AD540FB1BA203B /* CertGuardViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CertGuardViewModel.swift; sourceTree = "<group>"; };
+		E1A916B1F251AF98CE8D585D /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		E43E818BBA66D1AF936CDB5F /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
+		E7783A9412C4A4BC9653564D /* ThreatActivityController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreatActivityController.swift; sourceTree = "<group>"; };
+		E99E1CA1F1D71BEAF3367471 /* CertGuardMacPacketTunnel.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = CertGuardMacPacketTunnel.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		FA77ACF6C3A1CCBDFFDCCAB5 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		FB0D3617F91B4C5FA9195F85 /* CertGuardWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = CertGuardWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		FCB166F25F0B977ABBEF7FD5 /* CertGuardConstants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CertGuardConstants.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		1D1B2C9B8E8BCCA400454D71 = {
+			isa = PBXGroup;
+			children = (
+				A7948564912FFD4203650921 /* CertGuard */,
+				ECFF36FAC8A666F48CDCCB5B /* CertGuardWidgets */,
+				E1502C92EC3442AEF00B21C5 /* PacketTunnel */,
+				40DC3A9AD62F770F4D63F44F /* Shared */,
+				B00C906D7EB26C2247265753 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		40DC3A9AD62F770F4D63F44F /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				2D81D9304E71E9C6390D0AE8 /* ASN1Parser.swift */,
+				FCB166F25F0B977ABBEF7FD5 /* CertGuardConstants.swift */,
+				DABCA16B615BDADD90ECACA9 /* CertGuardLocalization.swift */,
+				9065DA25C9862AF07EFDD76F /* SecurityEvent.swift */,
+				4FE9B546CA8ECE804CB93032 /* SocketSupport.swift */,
+				E7783A9412C4A4BC9653564D /* ThreatActivityController.swift */,
+				852FFD902FC6D02C5E03E168 /* TLSHandshakeInspector.swift */,
+				9A06B80ABD59F8CCD5B21710 /* Activity */,
+				B41E6520AA0440318B707FB0 /* Resources */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		9A06B80ABD59F8CCD5B21710 /* Activity */ = {
+			isa = PBXGroup;
+			children = (
+				AF9183502F2DE8D781D9B4A7 /* ThreatActivityAttributes.swift */,
+			);
+			path = Activity;
+			sourceTree = "<group>";
+		};
+		A7948564912FFD4203650921 /* CertGuard */ = {
+			isa = PBXGroup;
+			children = (
+				CC50D7AECBCEBA75539CE8E5 /* Assets.xcassets */,
+				316F0CC31E5260044FD7D111 /* CertGuardApp.swift */,
+				DB5E0864F1AD540FB1BA203B /* CertGuardViewModel.swift */,
+				E43E818BBA66D1AF936CDB5F /* DashboardView.swift */,
+				C594D2818BAAC6B0D5E69FAA /* LogsView.swift */,
+				732ED5FEB332FF43511787C1 /* PrivacyInfo.xcprivacy */,
+				1E651910CF69D144D6B7F02D /* SettingsView.swift */,
+				9637F42F4489A2F0CA709E4D /* InfoPlist.strings */,
+			);
+			path = CertGuard;
+			sourceTree = "<group>";
+		};
+		B00C906D7EB26C2247265753 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				78AC30477B5EECB99C712780 /* CertGuard.app */,
+				D34A0BF8A43C35815A6C44DD /* CertGuardMac.app */,
+				E99E1CA1F1D71BEAF3367471 /* CertGuardMacPacketTunnel.appex */,
+				4024D3E8F809699C6A030DF8 /* CertGuardPacketTunnel.appex */,
+				FB0D3617F91B4C5FA9195F85 /* CertGuardWidgets.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		B41E6520AA0440318B707FB0 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				EDE733894599926978BF131B /* Localizable.strings */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		E1502C92EC3442AEF00B21C5 /* PacketTunnel */ = {
+			isa = PBXGroup;
+			children = (
+				5667D7988A6C8C26B48F43BF /* FullTunnelEngine.swift */,
+				5522E1119B4DFA7DD631705E /* HostVerifier.swift */,
+				71B17D188CCB2F14DA71655A /* PacketTunnelProvider.swift */,
+				98CF6BB34873C407FA2404DE /* InfoPlist.strings */,
+			);
+			path = PacketTunnel;
+			sourceTree = "<group>";
+		};
+		ECFF36FAC8A666F48CDCCB5B /* CertGuardWidgets */ = {
+			isa = PBXGroup;
+			children = (
+				44938CEC7F0103598AA9A197 /* CertGuardWidgetsBundle.swift */,
+				0F1BB252B2239C63D4F26E7A /* InfoPlist.strings */,
+			);
+			path = CertGuardWidgets;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		8DF9B8B3B60C03CEF7878C2C /* CertGuardMac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 47637B7C04330723023178F6 /* Build configuration list for PBXNativeTarget "CertGuardMac" */;
+			buildPhases = (
+				CFA2732627A0FEC9FA5CADB7 /* Sources */,
+				6E711016EAB3A032A6B19307 /* Resources */,
+				F789665D3434A06FEFD34034 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				DF53480DB19160F5393AE48F /* PBXTargetDependency */,
+			);
+			name = CertGuardMac;
+			packageProductDependencies = (
+			);
+			productName = CertGuardMac;
+			productReference = D34A0BF8A43C35815A6C44DD /* CertGuardMac.app */;
+			productType = "com.apple.product-type.application";
+		};
+		A63BA12085169C7D7084EB95 /* CertGuardMacPacketTunnel */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D26FCEA11EABD16E7B0A3630 /* Build configuration list for PBXNativeTarget "CertGuardMacPacketTunnel" */;
+			buildPhases = (
+				58C663C3F9A0D56340CEFC4D /* Sources */,
+				0E06C8464A033EF5CF2306CD /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = CertGuardMacPacketTunnel;
+			packageProductDependencies = (
+			);
+			productName = CertGuardMacPacketTunnel;
+			productReference = E99E1CA1F1D71BEAF3367471 /* CertGuardMacPacketTunnel.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		B03659072B511857F115AFF2 /* CertGuardPacketTunnel */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 67F5EAD7815EC32871D62425 /* Build configuration list for PBXNativeTarget "CertGuardPacketTunnel" */;
+			buildPhases = (
+				C2500F05C0F6FE9566C36B7B /* Sources */,
+				C4AAB153E81DE8F9EC486C0E /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = CertGuardPacketTunnel;
+			packageProductDependencies = (
+			);
+			productName = CertGuardPacketTunnel;
+			productReference = 4024D3E8F809699C6A030DF8 /* CertGuardPacketTunnel.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		D1852B333ECBC9E280257BDF /* CertGuard */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A6F3CA118736921021E4066D /* Build configuration list for PBXNativeTarget "CertGuard" */;
+			buildPhases = (
+				66D3415399423F2142ED16C0 /* Sources */,
+				A311667787FABFC2F00783DC /* Resources */,
+				414883668E4C29A0FFE0F569 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				B6693E1F41DD7D1D7EB0C494 /* PBXTargetDependency */,
+				72B31444B59D754E204B7605 /* PBXTargetDependency */,
+			);
+			name = CertGuard;
+			packageProductDependencies = (
+			);
+			productName = CertGuard;
+			productReference = 78AC30477B5EECB99C712780 /* CertGuard.app */;
+			productType = "com.apple.product-type.application";
+		};
+		EF6487A034B81FC65727675D /* CertGuardWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EC71E3A690B3F021A0DADB96 /* Build configuration list for PBXNativeTarget "CertGuardWidgets" */;
+			buildPhases = (
+				872623B9476FA42F12FC5D89 /* Sources */,
+				10A01C439C1E498CAED78923 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = CertGuardWidgets;
+			packageProductDependencies = (
+			);
+			productName = CertGuardWidgets;
+			productReference = FB0D3617F91B4C5FA9195F85 /* CertGuardWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		146AB437690D011579DD4103 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					8DF9B8B3B60C03CEF7878C2C = {
+						ProvisioningStyle = Automatic;
+					};
+					A63BA12085169C7D7084EB95 = {
+						ProvisioningStyle = Automatic;
+					};
+					B03659072B511857F115AFF2 = {
+						ProvisioningStyle = Automatic;
+					};
+					D1852B333ECBC9E280257BDF = {
+						ProvisioningStyle = Automatic;
+					};
+					EF6487A034B81FC65727675D = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 60DFBAEE8E559891F3D7DDEB /* Build configuration list for PBXProject "CertGuard" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+				"zh-Hans",
+			);
+			mainGroup = 1D1B2C9B8E8BCCA400454D71;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = B00C906D7EB26C2247265753 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				D1852B333ECBC9E280257BDF /* CertGuard */,
+				EF6487A034B81FC65727675D /* CertGuardWidgets */,
+				B03659072B511857F115AFF2 /* CertGuardPacketTunnel */,
+				8DF9B8B3B60C03CEF7878C2C /* CertGuardMac */,
+				A63BA12085169C7D7084EB95 /* CertGuardMacPacketTunnel */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		0E06C8464A033EF5CF2306CD /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1CDA79B12D59BF466A5827B8 /* InfoPlist.strings in Resources */,
+				029455435AB77B2628833402 /* Localizable.strings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		10A01C439C1E498CAED78923 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AC0A728658A132F9B83EEA4A /* InfoPlist.strings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6E711016EAB3A032A6B19307 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9BA66F8C8478F91ED30C0CA7 /* Assets.xcassets in Resources */,
+				0C8E46DB380C0909BD9501EA /* InfoPlist.strings in Resources */,
+				7C7BCD94D401AC7E4C9F36FF /* Localizable.strings in Resources */,
+				C67A95AEE33B7A89DE29D287 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A311667787FABFC2F00783DC /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				091E102D4C8EE1962908315A /* Assets.xcassets in Resources */,
+				5B76D3B9938F36AFE6841A6D /* InfoPlist.strings in Resources */,
+				3F9492DD14FAD948B1E4F7DC /* Localizable.strings in Resources */,
+				1CE5B478E5EFEE3EED271B17 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C4AAB153E81DE8F9EC486C0E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6D04B3558CA8762A9919ECA0 /* InfoPlist.strings in Resources */,
+				7855D384E94F6CAF36F48038 /* Localizable.strings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		58C663C3F9A0D56340CEFC4D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				71568E7033B430B527601860 /* ASN1Parser.swift in Sources */,
+				CCE2F6364AAF60D76ED971D6 /* CertGuardConstants.swift in Sources */,
+				46A8C8160A025FE14BA74748 /* CertGuardLocalization.swift in Sources */,
+				D140DE6CBE90855E3BAA7F8A /* FullTunnelEngine.swift in Sources */,
+				CE910EA4B48965BB371F0D64 /* HostVerifier.swift in Sources */,
+				D8FC294A0A8541D8915A0992 /* PacketTunnelProvider.swift in Sources */,
+				E51163619E05152236F67767 /* SecurityEvent.swift in Sources */,
+				3601B155C64F3D210720D804 /* SocketSupport.swift in Sources */,
+				9562DFB3354BA31785B8339C /* TLSHandshakeInspector.swift in Sources */,
+				1BE3D9E885BECCD0AB1A72B2 /* ThreatActivityAttributes.swift in Sources */,
+				C6707B59713E7B207B863EDD /* ThreatActivityController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		66D3415399423F2142ED16C0 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E2500298DE918FF7D4DB032E /* ASN1Parser.swift in Sources */,
+				294260E9CABC5F4503C63612 /* CertGuardApp.swift in Sources */,
+				B26E04FF95095E9031C77537 /* CertGuardConstants.swift in Sources */,
+				A1EB70DDAB58A95869AEEB7B /* CertGuardLocalization.swift in Sources */,
+				3E43CE1D3DB10E3D0538C9E1 /* CertGuardViewModel.swift in Sources */,
+				24E99BD47921FD369E3A12F3 /* DashboardView.swift in Sources */,
+				537F16D561495392B9F19A6F /* LogsView.swift in Sources */,
+				DB1C03D891E38588680AE0D4 /* SecurityEvent.swift in Sources */,
+				5D70818DEDC3A0BE36EC35B0 /* SettingsView.swift in Sources */,
+				57F8F87C6C40911BFC69703B /* SocketSupport.swift in Sources */,
+				A7418969AD38066D3E3553DD /* TLSHandshakeInspector.swift in Sources */,
+				8B0993A59CA3025C432DAD36 /* ThreatActivityAttributes.swift in Sources */,
+				F010741F9B218B728549DBD6 /* ThreatActivityController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		872623B9476FA42F12FC5D89 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				933CC0D2264CF6E44F9D330A /* CertGuardWidgetsBundle.swift in Sources */,
+				C42A9DD051E89CF87E1DFFF1 /* ThreatActivityAttributes.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C2500F05C0F6FE9566C36B7B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				438490D1B8AC8FA9A6CEF885 /* ASN1Parser.swift in Sources */,
+				1FE7E4317445427D4525040B /* CertGuardConstants.swift in Sources */,
+				7CFB13358BBA228DB1BCB2B8 /* CertGuardLocalization.swift in Sources */,
+				E67BD097DFBD09B54559FB29 /* FullTunnelEngine.swift in Sources */,
+				A53108EA675A22237CD115E1 /* HostVerifier.swift in Sources */,
+				4BDDD45B048240FFEE422D6B /* PacketTunnelProvider.swift in Sources */,
+				BCCB0A0EA9BD34E435DFBAF0 /* SecurityEvent.swift in Sources */,
+				CB71254B8B459EA8777AD157 /* SocketSupport.swift in Sources */,
+				0547AC4FAFABEA7F3E7080B6 /* TLSHandshakeInspector.swift in Sources */,
+				8D0237420378064CB5E6E2F3 /* ThreatActivityAttributes.swift in Sources */,
+				6734844E4192B789F53E962A /* ThreatActivityController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CFA2732627A0FEC9FA5CADB7 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BC6462AEB8BED491A7D75505 /* ASN1Parser.swift in Sources */,
+				ACE86F4288BC917BDC31FBB0 /* CertGuardApp.swift in Sources */,
+				A0F52D6B207A048A7748A458 /* CertGuardConstants.swift in Sources */,
+				495FD10F7BA7AE8B2EBA5AF1 /* CertGuardLocalization.swift in Sources */,
+				097C40B88F51C4F21E3B823A /* CertGuardViewModel.swift in Sources */,
+				8A0AAD9CD813F47E96EADCA1 /* DashboardView.swift in Sources */,
+				32ECB7756E0C6F444D6A72D3 /* LogsView.swift in Sources */,
+				207107F0D5F7040079B02C27 /* SecurityEvent.swift in Sources */,
+				A88176EA629A5934DA3094B2 /* SettingsView.swift in Sources */,
+				C1D2ACF0C8B7FE72CB2439C1 /* SocketSupport.swift in Sources */,
+				49D37F3E29DB421E7AF12E0D /* TLSHandshakeInspector.swift in Sources */,
+				734A35D6EC2225CF6478F1B0 /* ThreatActivityAttributes.swift in Sources */,
+				FCB82E6302778B252198C49A /* ThreatActivityController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		72B31444B59D754E204B7605 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = EF6487A034B81FC65727675D /* CertGuardWidgets */;
+			targetProxy = B37F780331536B17ADF90E68 /* PBXContainerItemProxy */;
+		};
+		B6693E1F41DD7D1D7EB0C494 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B03659072B511857F115AFF2 /* CertGuardPacketTunnel */;
+			targetProxy = E40305BE69DD93A92729D639 /* PBXContainerItemProxy */;
+		};
+		DF53480DB19160F5393AE48F /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A63BA12085169C7D7084EB95 /* CertGuardMacPacketTunnel */;
+			targetProxy = 15450153FD57FF1FF7D01AD2 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin PBXVariantGroup section */
+		0F1BB252B2239C63D4F26E7A /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				FA77ACF6C3A1CCBDFFDCCAB5 /* en */,
+				E1A916B1F251AF98CE8D585D /* zh-Hans */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+		9637F42F4489A2F0CA709E4D /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				8E33D6DC6D68599E059C17D4 /* en */,
+				CA82EF3239E35481AA8EA2E0 /* zh-Hans */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+		98CF6BB34873C407FA2404DE /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				D3AC5B8D81D7F61F1970990C /* en */,
+				1967E646C76A5F313043F448 /* zh-Hans */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+		EDE733894599926978BF131B /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				8D4F33283A7526FF9F0A96C1 /* en */,
+				BF1E0FA185747EFAD6DD8F5A /* zh-Hans */,
+			);
+			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
+
+/* Begin XCBuildConfiguration section */
+		00D8E91D4ACDE7D13FBAE501 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 5;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		1E5B469E06A7015391478A8E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = PacketTunnel/PacketTunnel.entitlements;
+				INFOPLIST_FILE = PacketTunnel/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = fun.suse.CertGuard.PacketTunnel;
+				PRODUCT_NAME = CertGuardPacketTunnel;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		29345606383F58F212DC62BD /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = PacketTunnel/PacketTunnel.entitlements;
+				INFOPLIST_FILE = PacketTunnel/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = fun.suse.CertGuard.PacketTunnel;
+				PRODUCT_NAME = CertGuardPacketTunnel;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		2F1F0DF55A1CE0E926D30E41 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "PacketTunnel/PacketTunnel-macOS.entitlements";
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_FILE = PacketTunnel/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = fun.suse.CertGuard.PacketTunnel;
+				PRODUCT_NAME = CertGuardPacketTunnel;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		41796283A6604660EE544D39 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 5;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		4D0AAE4641C20E29CD5DD0F8 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				INFOPLIST_FILE = CertGuardWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = fun.suse.CertGuard.Widgets;
+				PRODUCT_NAME = CertGuardWidgets;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		672773EAA6EAC41D40BF0ECF /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = CertGuard/CertGuard.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = CertGuard/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = fun.suse.CertGuard;
+				PRODUCT_NAME = CertGuard;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		C2AE221C3883BAD8CCDFE998 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				INFOPLIST_FILE = CertGuardWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = fun.suse.CertGuard.Widgets;
+				PRODUCT_NAME = CertGuardWidgets;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		CB27B7236535402D38B55DAF /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = CertGuard/CertGuard.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = CertGuard/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = fun.suse.CertGuard;
+				PRODUCT_NAME = CertGuard;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		E1C659DEBB65C58D57595FCA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "PacketTunnel/PacketTunnel-macOS.entitlements";
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_FILE = PacketTunnel/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = fun.suse.CertGuard.PacketTunnel;
+				PRODUCT_NAME = CertGuardPacketTunnel;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		E87F464CF0041474722336F7 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "CertGuard/CertGuard-macOS.entitlements";
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_FILE = "CertGuard/Info-macOS.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = fun.suse.CertGuard;
+				PRODUCT_NAME = CertGuard;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		FE9A7A321E92E4608E7ACFD9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "CertGuard/CertGuard-macOS.entitlements";
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_FILE = "CertGuard/Info-macOS.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = fun.suse.CertGuard;
+				PRODUCT_NAME = CertGuard;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		47637B7C04330723023178F6 /* Build configuration list for PBXNativeTarget "CertGuardMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FE9A7A321E92E4608E7ACFD9 /* Debug */,
+				E87F464CF0041474722336F7 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		60DFBAEE8E559891F3D7DDEB /* Build configuration list for PBXProject "CertGuard" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				00D8E91D4ACDE7D13FBAE501 /* Debug */,
+				41796283A6604660EE544D39 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		67F5EAD7815EC32871D62425 /* Build configuration list for PBXNativeTarget "CertGuardPacketTunnel" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1E5B469E06A7015391478A8E /* Debug */,
+				29345606383F58F212DC62BD /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		A6F3CA118736921021E4066D /* Build configuration list for PBXNativeTarget "CertGuard" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CB27B7236535402D38B55DAF /* Debug */,
+				672773EAA6EAC41D40BF0ECF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		D26FCEA11EABD16E7B0A3630 /* Build configuration list for PBXNativeTarget "CertGuardMacPacketTunnel" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2F1F0DF55A1CE0E926D30E41 /* Debug */,
+				E1C659DEBB65C58D57595FCA /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		EC71E3A690B3F021A0DADB96 /* Build configuration list for PBXNativeTarget "CertGuardWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4D0AAE4641C20E29CD5DD0F8 /* Debug */,
+				C2AE221C3883BAD8CCDFE998 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 146AB437690D011579DD4103 /* Project object */;
+}

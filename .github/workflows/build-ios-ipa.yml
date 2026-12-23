@@ -1,0 +1,89 @@
+name: Build iOS IPA & TIPA
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen and ldid
+        run: brew install xcodegen ldid
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build iOS app (unsigned)
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project CertGuard.xcodeproj \
+            -scheme CertGuard \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package unsigned IPA and TrollStore TIPA
+        run: |
+          set -euo pipefail
+          APP_SRC="build/Build/Products/Release-iphoneos/CertGuard.app"
+
+          # 1) Standard unsigned IPA (resign with AltStore / Sideloadly / ESign, etc.)
+          rm -rf Payload CertGuard-unsigned.ipa CertGuard.tipa tipa-stage
+          mkdir -p Payload
+          cp -R "$APP_SRC" Payload/
+          zip -qry CertGuard-unsigned.ipa Payload
+
+          # 2) TrollStore TIPA (ldid fake-signed with TrollStore entitlements)
+          mkdir -p tipa-stage/Payload
+          cp -R "$APP_SRC" tipa-stage/Payload/
+          APP="tipa-stage/Payload/CertGuard.app"
+          MAIN_EXEC=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")
+
+          for APPEX in "$APP"/PlugIns/*.appex; do
+            EXEC_NAME=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APPEX/Info.plist")
+            if [[ "$(basename "$APPEX")" == "CertGuardPacketTunnel.appex" ]]; then
+              ldid -STrollStore/CertGuardPacketTunnel-TS.entitlements "$APPEX/$EXEC_NAME"
+            else
+              ldid -S "$APPEX/$EXEC_NAME"
+            fi
+          done
+
+          # Sign any remaining helper Mach-O binaries (if present) with default entitlements.
+          find "$APP" -type f -perm +111 ! -path "$APP/PlugIns/*" ! -path "$APP/$MAIN_EXEC" -exec ldid -S {} \; || true
+
+          ldid -STrollStore/CertGuard-TS.entitlements "$APP/$MAIN_EXEC"
+          (cd tipa-stage && zip -qry ../CertGuard.tipa Payload)
+
+          ls -lh CertGuard-unsigned.ipa CertGuard.tipa
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CertGuard-unsigned-ipa
+          path: CertGuard-unsigned.ipa
+          if-no-files-found: error
+
+      - name: Upload TrollStore TIPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CertGuard-tipa
+          path: CertGuard.tipa
+          if-no-files-found: error

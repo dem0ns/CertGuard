@@ -1,0 +1,145 @@
+"app.name" = "CertGuard";
+"tab.shield" = "Shield";
+"tab.logs" = "Logs";
+"tab.settings" = "Settings";
+
+"status.protected" = "TLS Protection Active";
+"status.protected.subtitle" = "CVE-2026-114015 (BoringSSL) temporary mitigation active: inspecting raw certificate chains on-device";
+"status.unprotected" = "Protection Off";
+"status.unprotected.subtitle" = "On-device temporary mitigation for CVE-2026-114015 (BoringSSL). Enable to block TLS MitM attacks";
+"status.connecting" = "Starting Protection Tunnel...";
+"status.disconnecting" = "Stopping Protection Tunnel...";
+"status.killswitch" = "Network Access Stopped";
+
+"shield.action.start" = "Enable Protection";
+"shield.action.stop" = "Disable Protection";
+
+"killswitch.banner.title" = "Network Access Stopped";
+"killswitch.banner.subtitle" = "CVE-2026-114015 detected. All traffic is dropped. Switch networks or tap Resume to restore";
+"killswitch.reset" = "Resume Network";
+
+"metric.blocked" = "Attacks Blocked";
+"metric.inspected" = "Hosts Verified";
+
+"audit.title" = "Active Network Audit";
+"audit.subtitle" = "Bypasses system TLS bridge to inspect raw server certificate chains on this network";
+"audit.run" = "Audit Now";
+"audit.safe" = "Safe";
+"audit.threat" = "Threat";
+"audit.inconclusive" = "Inconclusive";
+
+"privacy.card.title" = "On-Device Inspection";
+"privacy.card.body" = "CertGuard runs a personal local tunnel on your device to verify TLS handshake certificate chains.";
+
+"severity.critical" = "Critical";
+"severity.high" = "High";
+"severity.medium" = "Medium";
+"severity.info" = "Safe";
+
+"threat.malformed_leaf.title" = "Malformed Leaf Bypass (CVE-2026-114015)";
+"threat.chain_shift.title" = "Dual-Leaf / Certificate Chain Shift";
+"threat.issuer_broken.title" = "Broken Certificate Issuer Chain";
+"threat.sni_mismatch.title" = "Certificate Hostname / SNI Mismatch";
+"threat.untrusted.title" = "Untrusted Certificate / Rogue CA";
+"threat.kill_switch.title" = "Blocked by Kill Switch";
+"threat.audit_passed.title" = "Certificate Chain Verified";
+"threat.inspection_failed.title" = "Certificate Chain Unverifiable (Blocked)";
+
+"alert.cve2026114015.summary" = "Detected CVE-2026-114015 malformed leaf MitM attack against %@. Connection terminated.";
+"alert.chain_shift.summary" = "Detected shifted/dual-leaf certificate attack against %@. Connection terminated.";
+"alert.untrusted.summary" = "Detected untrusted certificate or MitM interception on %@. Connection terminated.";
+"alert.safe.summary" = "Raw certificate chain verified for %@.";
+"alert.inspection_failed.summary" = "Could not complete raw certificate chain probe for %@; connection blocked by security policy.";
+
+"notification.threat.title" = "⚠️ CertGuard Blocked a Network Attack";
+"notification.test.title" = "CertGuard Notifications Active";
+"notification.test.body" = "You will receive immediate high-priority alerts whenever a TLS interception attack is detected.";
+
+"logs.title" = "Security Logs";
+"logs.empty.title" = "No Security Alerts";
+"logs.empty.subtitle" = "Forensic logs will appear here whenever abnormal certificates or MitM attacks are detected.";
+"logs.filter.attacks" = "Threats";
+"logs.filter.all" = "All";
+
+"action.blocked" = "Blocked";
+"action.killswitch" = "Kill Switch";
+"action.alerted" = "Alerted";
+"action.allowed" = "Allowed";
+
+"detail.section.overview" = "Connection Overview";
+"detail.host" = "Target Host";
+"detail.ip" = "Remote IP";
+"detail.tls" = "TLS Version";
+"detail.threat" = "Matched Rule";
+"detail.severity" = "Severity";
+"detail.time" = "Timestamp";
+"detail.section.analysis" = "Forensic Analysis";
+"detail.section.certs" = "Raw Server Certificate Chain";
+"detail.cert.index" = "cert[%d]";
+"detail.cert.parseable.ok" = "ASN.1 parseable";
+"detail.cert.parseable.rejected" = "ASN.1 unparseable";
+"detail.cert.trust_note" = "\"Parseable\" only means the ASN.1 structure is valid — it does not mean the certificate is trusted. See the forensic analysis above for the trust failure reason.";
+"detail.cert.subject" = "Subject: %@";
+"detail.cert.issuer" = "Issuer: %@";
+"detail.cert.basic_constraints" = "BasicConstraints CA: %@";
+"detail.cert.san" = "SAN: %@";
+"detail.cert.sha256" = "SHA-256: %@";
+
+"settings.title" = "Settings";
+"settings.section.response" = "Enforcement";
+"settings.block_on_threat" = "Cut Connection on Threat";
+"settings.kill_switch" = "Auto Kill Switch on Critical Attack";
+"settings.notify" = "Send Local Threat Notifications";
+"settings.log_safe" = "Log Verified Safe Connections";
+"settings.aggressive_mode" = "Aggressive Mode (forward responses before verification completes)";
+"settings.section.rules" = "Detection Rules";
+"settings.rule.malformed_leaf" = "Detect Malformed Leaf (CVE-2026-114015)";
+"settings.rule.chain_shift" = "Detect Dual-Leaf / Chain-Shift Topology";
+"settings.rule.untrusted_ca" = "Detect Untrusted CA & Self-Signed MitM";
+"settings.section.notifications" = "Notifications";
+"settings.notification.status" = "Permission Status";
+"settings.notification.test" = "Send Test Alert Notification";
+"settings.section.allowlist" = "Allowlist (Skip Inspection)";
+"settings.allowlist.placeholder" = "e.g. example.com or *.corp.local";
+"settings.section.about" = "About & Privacy";
+"settings.privacy_policy" = "Privacy Policy";
+"settings.version" = "Version";
+
+"common.ok" = "OK";
+"common.add" = "Add";
+"common.enabled" = "Enabled";
+"common.disabled" = "Disabled";
+"error.title" = "Notice";
+
+"tunnel.localized_description" = "CertGuard Local TLS Shield";
+
+"probe.error.connect" = "TCP connection failed";
+"probe.error.send_hello" = "Failed to send ClientHello";
+"probe.error.alert" = "TLS alert (code %d)";
+"probe.error.hrr" = "HelloRetryRequest not followed";
+"probe.error.decrypt" = "Failed to decrypt TLS 1.3 handshake record";
+"probe.error.no_cert" = "No Certificate message received";
+"probe.error.unknown" = "Unknown probe error";
+"probe.error.resolution" = "Host resolution failed or timed out";
+
+"analysis.probe_failed.summary" = "No raw certificate chain extracted: %1$@.";
+"analysis.probe_failed.detail" = "Probe ended without certificate payload (%1$@).";
+
+"analysis.cve.header" = "Detected CVE-2026-114015 attack signature on %1$@ (%2$@, %3$@).\nLeaf certificate cert[0] (%4$dB, sha256=%5$@...) was rejected by Apple Security (SecCertificateCreateWithData == nil), triggering silent leaf-skipping in vulnerable libboringssl.";
+"analysis.cve.confirmed" = "CRITICAL: cert[1] (%1$@) matches target SNI '%2$@' — active certificate-chain shift MitM confirmed!";
+"analysis.cve.chain" = "Chain contains %d certificates.";
+"analysis.cve.intermediate_failed" = "Certificate #%1$d in the chain (%2$dB, sha256=%3$@...) could not be parsed by Apple Security; certificate chain integrity verification failed.";
+
+"analysis.chainshift.detail" = "Detected anomalous dual-leaf / shifted certificate chain for %1$@ (%2$@).\ncert[0]: %3$@ (issuer: %4$@)\ncert[1]: %5$@ (BasicConstraints CA=false, SANs: %6$@)\nA legitimate intermediate certificate must have CA=true; cert[1] is a leaf certificate.";
+
+"analysis.untrusted.detail" = "TLS certificate trust verification failed for %1$@ (%2$@, %3$@): %4$@.\nLeaf: %5$@ issued by %6$@.";
+
+"analysis.safe.detail" = "Verified %1$d certificates over %2$@ for %3$@ (%4$@). Leaf: %5$@.";
+
+"analysis.inconclusive.detail" = "Could not complete certificate chain probe for %1$@ (%2$@, %3$@): %4$@.";
+"liveactivity.network_restored" = "Safe";
+"liveactivity.network_halted" = "Blocked";
+"notification.cve.halted.title" = "⚠️ Network Access Stopped";
+"notification.cve.halted.body" = "CVE-2026-114015 detected. All network access stopped. Switch networks to resume.";
+"notification.network.restored.title" = "✅ Network Restored";
+"notification.network.restored.body" = "Certificate verification passed. Network access has been restored.";

@@ -1,0 +1,145 @@
+"app.name" = "证书守卫";
+"tab.shield" = "防护";
+"tab.logs" = "日志";
+"tab.settings" = "设置";
+
+"status.protected" = "TLS 防护已开启";
+"status.protected.subtitle" = "CVE-2026-114015 (BoringSSL) 临时解决方案运行中：实时检测原始证书链并拦截劫持";
+"status.unprotected" = "防护未开启";
+"status.unprotected.subtitle" = "针对 CVE-2026-114015 (BoringSSL) 的本地临时解决方案，点击开启 TLS 证书劫持防护";
+"status.connecting" = "正在启动防护隧道...";
+"status.disconnecting" = "正在关闭防护隧道...";
+"status.killswitch" = "网络访问已停止";
+
+"shield.action.start" = "开启证书防护";
+"shield.action.stop" = "关闭证书防护";
+
+"killswitch.banner.title" = "网络访问已停止";
+"killswitch.banner.subtitle" = "检测到 CVE-2026-114015 攻击，已丢弃全部网络流量；切换网络或点击按钮后恢复";
+"killswitch.reset" = "恢复网络访问";
+
+"metric.blocked" = "已拦截攻击";
+"metric.inspected" = "已检验域名";
+
+"audit.title" = "当前网络深度巡检";
+"audit.subtitle" = "绕过系统 TLS 桥接，直接提取原始证书链排查 MitM 劫持";
+"audit.run" = "立即巡检";
+"audit.safe" = "正常";
+"audit.threat" = "发现攻击";
+"audit.inconclusive" = "无法判定";
+
+"privacy.card.title" = "本地端侧检测";
+"privacy.card.body" = "证书守卫在你的设备本地建立个人安全隧道，用于校验 TLS 握手证书链的真实性。";
+
+"severity.critical" = "严重";
+"severity.high" = "高危";
+"severity.medium" = "中危";
+"severity.info" = "正常";
+
+"threat.malformed_leaf.title" = "畸形叶子证书绕过攻击 (CVE-2026-114015)";
+"threat.chain_shift.title" = "双叶子/证书链移位劫持";
+"threat.issuer_broken.title" = "证书签发链断裂";
+"threat.sni_mismatch.title" = "证书域名与 SNI 不匹配";
+"threat.untrusted.title" = "不可信证书 / 伪造 CA 劫持";
+"threat.kill_switch.title" = "已触发安全熔断阻断";
+"threat.audit_passed.title" = "证书链核验通过";
+"threat.inspection_failed.title" = "证书链无法验证（已阻断）";
+
+"alert.cve2026114015.summary" = "检测到针对 %@ 的畸形叶子证书 MitM 攻击（CVE-2026-114015），连接已被拦截。";
+"alert.chain_shift.summary" = "检测到针对 %@ 的证书链移位/双叶子证书劫持，连接已被拦截。";
+"alert.untrusted.summary" = "检测到针对 %@ 的不可信证书或中间人劫持，连接已被拦截。";
+"alert.safe.summary" = "%@ 原始证书链核验通过。";
+"alert.inspection_failed.summary" = "无法完成对 %@ 的原始证书链探测，已按安全策略阻断连接。";
+
+"notification.threat.title" = "⚠️ 证书守卫拦截到网络攻击";
+"notification.test.title" = "证书守卫通知正常";
+"notification.test.body" = "当检测到 TLS 证书劫持或异常链路时，将第一时间向你发出高优先级告警。";
+
+"logs.title" = "安全日志";
+"logs.empty.title" = "暂无安全告警";
+"logs.empty.subtitle" = "检测到异常证书或中间人攻击时，详细取证日志将记录在此处。";
+"logs.filter.attacks" = "仅攻击";
+"logs.filter.all" = "全部";
+
+"action.blocked" = "已阻断";
+"action.killswitch" = "已熔断";
+"action.alerted" = "已告警";
+"action.allowed" = "已放行";
+
+"detail.section.overview" = "连接概览";
+"detail.host" = "目标域名";
+"detail.ip" = "远端 IP";
+"detail.tls" = "协议版本";
+"detail.threat" = "命中规则";
+"detail.severity" = "风险等级";
+"detail.time" = "发生时间";
+"detail.section.analysis" = "检测分析详情";
+"detail.section.certs" = "服务端原始证书链";
+"detail.cert.index" = "证书[%d]";
+"detail.cert.parseable.ok" = "ASN.1 可解析";
+"detail.cert.parseable.rejected" = "ASN.1 无法解析";
+"detail.cert.trust_note" = "“可解析”仅表示证书 ASN.1 结构合法，不代表受系统信任；信任校验失败原因见上方检测分析详情。";
+"detail.cert.subject" = "主体: %@";
+"detail.cert.issuer" = "签发者: %@";
+"detail.cert.basic_constraints" = "基本约束 CA: %@";
+"detail.cert.san" = "SAN（备用域名）: %@";
+"detail.cert.sha256" = "SHA-256: %@";
+
+"settings.title" = "防护设置";
+"settings.section.response" = "响应策略";
+"settings.block_on_threat" = "检测到攻击立即切断连接";
+"settings.kill_switch" = "严重攻击自动触发全网熔断";
+"settings.notify" = "实时推送本地告警通知";
+"settings.log_safe" = "记录正常放行的核验日志";
+"settings.aggressive_mode" = "激进模式（校验完成前先转发响应，降低延迟）";
+"settings.section.rules" = "检测引擎规则";
+"settings.rule.malformed_leaf" = "检测畸形叶子证书 (CVE-2026-114015)";
+"settings.rule.chain_shift" = "检测双叶子/证书链移位拓扑异常";
+"settings.rule.untrusted_ca" = "检测不可信 CA 与自签名劫持";
+"settings.section.notifications" = "系统通知";
+"settings.notification.status" = "通知权限状态";
+"settings.notification.test" = "发送测试告警通知";
+"settings.section.allowlist" = "信任白名单（跳过检测）";
+"settings.allowlist.placeholder" = "例如 example.com 或 *.corp.local";
+"settings.section.about" = "关于与隐私";
+"settings.privacy_policy" = "隐私政策";
+"settings.version" = "版本";
+
+"common.ok" = "好";
+"common.add" = "添加";
+"common.enabled" = "已开启";
+"common.disabled" = "未开启";
+"error.title" = "提示";
+
+"tunnel.localized_description" = "证书守卫本地 TLS 防护";
+
+"probe.error.connect" = "TCP 连接失败";
+"probe.error.send_hello" = "发送 ClientHello 失败";
+"probe.error.alert" = "TLS 告警（代码 %d）";
+"probe.error.hrr" = "未跟进 HelloRetryRequest";
+"probe.error.decrypt" = "解密 TLS 1.3 握手记录失败";
+"probe.error.no_cert" = "未收到 Certificate 消息";
+"probe.error.unknown" = "未知探测错误";
+"probe.error.resolution" = "域名解析失败或超时";
+
+"analysis.probe_failed.summary" = "无法提取原始证书链：%1$@。";
+"analysis.probe_failed.detail" = "探测在未收到证书载荷的情况下结束（%1$@）。";
+
+"analysis.cve.header" = "在 %1$@ (%2$@, %3$@) 检测到 CVE-2026-114015 攻击特征。\n叶子证书 cert[0]（%4$dB，sha256=%5$@…）被 Apple Security 拒绝解析（SecCertificateCreateWithData == nil），会触发存在漏洞的 libboringssl 静默跳过叶子证书。";
+"analysis.cve.confirmed" = "严重：cert[1]（%1$@）匹配目标 SNI「%2$@」——确认存在证书链移位中间人攻击！";
+"analysis.cve.chain" = "证书链共包含 %d 张证书。";
+"analysis.cve.intermediate_failed" = "证书链中第 %1$d 张证书（%2$dB，sha256=%3$@…）无法被 Apple Security 解析，证书链完整性校验失败。";
+
+"analysis.chainshift.detail" = "检测到 %1$@ (%2$@) 存在异常的双叶子/证书链移位拓扑。\ncert[0]: %3$@（签发者：%4$@）\ncert[1]: %5$@（BasicConstraints CA=false，SAN：%6$@）\n合法中间证书必须满足 CA=true；cert[1] 却是叶子证书。";
+
+"analysis.untrusted.detail" = "%1$@ (%2$@, %3$@) 的 TLS 证书信任校验失败：%4$@。\n叶子证书：%5$@，由 %6$@ 签发。";
+
+"analysis.safe.detail" = "已通过 %2$@ 验证 %3$@ (%4$@) 的 %1$d 张证书。叶子证书：%5$@。";
+
+"analysis.inconclusive.detail" = "无法完成 %1$@ (%2$@, %3$@) 的证书链探测：%4$@。";
+"liveactivity.network_restored" = "安全";
+"liveactivity.network_halted" = "已阻断";
+"notification.cve.halted.title" = "⚠️ 网络访问已停止";
+"notification.cve.halted.body" = "检测到 CVE-2026-114015 攻击，已停止全部网络访问；切换网络后自动恢复。";
+"notification.network.restored.title" = "✅ 网络已恢复正常";
+"notification.network.restored.body" = "当前网络证书校验通过，网络访问已恢复正常。";
