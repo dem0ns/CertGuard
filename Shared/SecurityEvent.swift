@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 enum ThreatSeverity: String, Codable, CaseIterable {
     case critical
@@ -101,6 +102,9 @@ struct GuardPolicy: Codable, Equatable {
     var logSafeConnections: Bool = false
     var allowlistedDomains: [String] = []
     var killSwitchEngaged: Bool = false
+    /// Network interface/address signature where the halt was engaged. Persisted so a
+    /// concurrent path update on the same network can never release a fresh halt.
+    var haltNetworkSignature: String = ""
     /// Aggressive low-latency mode: stream upstream responses to the client while certificate
     /// verification is still running instead of buffering them until the verdict arrives.
     var aggressiveMode: Bool = false
@@ -117,6 +121,7 @@ struct GuardPolicy: Codable, Equatable {
         case logSafeConnections
         case allowlistedDomains
         case killSwitchEngaged
+        case haltNetworkSignature
         case aggressiveMode
     }
 
@@ -131,6 +136,7 @@ struct GuardPolicy: Codable, Equatable {
         logSafeConnections = try container.decodeIfPresent(Bool.self, forKey: .logSafeConnections) ?? false
         allowlistedDomains = try container.decodeIfPresent([String].self, forKey: .allowlistedDomains) ?? []
         killSwitchEngaged = try container.decodeIfPresent(Bool.self, forKey: .killSwitchEngaged) ?? false
+        haltNetworkSignature = try container.decodeIfPresent(String.self, forKey: .haltNetworkSignature) ?? ""
         aggressiveMode = try container.decodeIfPresent(Bool.self, forKey: .aggressiveMode) ?? false
     }
 
@@ -145,7 +151,20 @@ struct GuardPolicy: Codable, Equatable {
         try container.encode(logSafeConnections, forKey: .logSafeConnections)
         try container.encode(allowlistedDomains, forKey: .allowlistedDomains)
         try container.encode(killSwitchEngaged, forKey: .killSwitchEngaged)
+        try container.encode(haltNetworkSignature, forKey: .haltNetworkSignature)
         try container.encode(aggressiveMode, forKey: .aggressiveMode)
+    }
+
+    /// A transient disconnect cannot release a halt. Bind legacy unscoped
+    /// halts to the first usable network, then release only on a different one.
+    mutating func reconcileHalt(on network: String) {
+        guard killSwitchEngaged, !network.isEmpty else { return }
+        if haltNetworkSignature.isEmpty {
+            haltNetworkSignature = network
+        } else if haltNetworkSignature != network {
+            killSwitchEngaged = false
+            haltNetworkSignature = ""
+        }
     }
 
     func isAllowlisted(host: String) -> Bool {
@@ -213,12 +232,37 @@ final class CertGuardStore {
         }
     }
 
-    func savePolicy(_ policy: GuardPolicy) {
+    // Both processes replace the JSON atomically. Lock a stable sibling inode so
+    // a settings write cannot restore an old network halt (or erase a new one).
+    private func withWriteLock(_ url: URL, _ body: () -> Void) {
+        let fd = open(url.path + ".lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { return }
+        defer { close(fd) }
+        while flock(fd, LOCK_EX) != 0 {
+            if errno != EINTR { return }
+        }
+        body()
+    }
+
+    @discardableResult
+    func updatePolicy(fallback: GuardPolicy = GuardPolicy(), _ mutate: (inout GuardPolicy) -> Void) -> GuardPolicy {
         queue.sync {
             let url = fileURL(CertGuardConstants.policyFileName)
-            if let data = try? encoder.encode(policy) {
-                try? data.write(to: url, options: .atomic)
+            var current = fallback
+            withWriteLock(url) {
+                do {
+                    if FileManager.default.fileExists(atPath: url.path) {
+                        current = try decoder.decode(GuardPolicy.self, from: Data(contentsOf: url))
+                    }
+                    var updated = current
+                    mutate(&updated)
+                    try encoder.encode(updated).write(to: url, options: .atomic)
+                    current = updated
+                } catch {
+                    NSLog("CertGuard policy update failed: %@", error.localizedDescription)
+                }
             }
+            return current
         }
     }
 
@@ -238,14 +282,16 @@ final class CertGuardStore {
     func updateStatus(_ mutate: (inout TunnelRuntimeStatus) -> Void) {
         queue.sync {
             let url = fileURL(CertGuardConstants.statusFileName)
-            var current = TunnelRuntimeStatus()
-            if let data = try? Data(contentsOf: url),
-               let decoded = try? decoder.decode(TunnelRuntimeStatus.self, from: data) {
-                current = decoded
-            }
-            mutate(&current)
-            if let data = try? encoder.encode(current) {
-                try? data.write(to: url, options: .atomic)
+            withWriteLock(url) {
+                var current = TunnelRuntimeStatus()
+                if let data = try? Data(contentsOf: url),
+                   let decoded = try? decoder.decode(TunnelRuntimeStatus.self, from: data) {
+                    current = decoded
+                }
+                mutate(&current)
+                if let data = try? encoder.encode(current) {
+                    try? data.write(to: url, options: .atomic)
+                }
             }
         }
     }
@@ -266,17 +312,19 @@ final class CertGuardStore {
     func appendEvent(_ event: SecurityEvent) {
         queue.sync {
             let url = fileURL(CertGuardConstants.eventsFileName)
-            var events: [SecurityEvent] = []
-            if let data = try? Data(contentsOf: url),
-               let decoded = try? decoder.decode([SecurityEvent].self, from: data) {
-                events = decoded
-            }
-            events.insert(event, at: 0)
-            if events.count > CertGuardConstants.maxStoredEvents {
-                events = Array(events.prefix(CertGuardConstants.maxStoredEvents))
-            }
-            if let data = try? encoder.encode(events) {
-                try? data.write(to: url, options: .atomic)
+            withWriteLock(url) {
+                var events: [SecurityEvent] = []
+                if let data = try? Data(contentsOf: url),
+                   let decoded = try? decoder.decode([SecurityEvent].self, from: data) {
+                    events = decoded
+                }
+                events.insert(event, at: 0)
+                if events.count > CertGuardConstants.maxStoredEvents {
+                    events = Array(events.prefix(CertGuardConstants.maxStoredEvents))
+                }
+                if let data = try? encoder.encode(events) {
+                    try? data.write(to: url, options: .atomic)
+                }
             }
         }
     }
@@ -284,7 +332,9 @@ final class CertGuardStore {
     func clearEvents() {
         queue.sync {
             let url = fileURL(CertGuardConstants.eventsFileName)
-            try? FileManager.default.removeItem(at: url)
+            withWriteLock(url) {
+                try? FileManager.default.removeItem(at: url)
+            }
         }
     }
 

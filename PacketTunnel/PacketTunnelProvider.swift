@@ -13,12 +13,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private let logger = Logger(subsystem: CertGuardConstants.tunnelBundleID, category: "Tunnel")
     private var engine: FullTunnelEngine?
 
-    override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
-        logger.info("Starting CertGuard full tunnel...")
+    // Serialize settings updates. Never clear the routes between resolvers,
+    // and coalesce successive handovers while an update is in flight.
+    private let settingsQueue = DispatchQueue(label: "fun.suse.certguard.dns-settings")
+    private var resolverIndex = 53
+    private var updating = false
+    private var pending = false
+    private var activeSession: UUID?
 
-        let engine = FullTunnelEngine(packetFlow: packetFlow)
-        self.engine = engine
-
+    private static func makeSettings(index: Int) -> NEPacketTunnelNetworkSettings {
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "198.18.0.1")
 
         let ipv4 = NEIPv4Settings(addresses: ["198.18.0.2"], subnetMasks: ["255.255.0.0"])
@@ -40,8 +43,52 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         settings.ipv6Settings = ipv6
 
         // Virtual in-tunnel DNS server; FullTunnelEngine relays queries to upstream resolvers.
-        settings.dnsSettings = NEDNSSettings(servers: ["198.18.0.53"])
+        settings.dnsSettings = NEDNSSettings(servers: ["198.18.0.\(index)"])
         settings.mtu = 1500
+
+        return settings
+    }
+
+    private func rotateDNS(_ session: UUID) {
+        settingsQueue.async {
+            guard self.activeSession == session else { return }
+            if self.updating { self.pending = true; return }
+            self.updating = true
+            let next = self.resolverIndex == 253 ? 53 : self.resolverIndex + 1
+            self.setTunnelNetworkSettings(Self.makeSettings(index: next)) { error in
+                self.settingsQueue.async {
+                    guard self.activeSession == session else { return }
+                    self.updating = false
+                    if let error {
+                        self.logger.error("DNS settings update failed: \(error.localizedDescription)")
+                    } else {
+                        self.resolverIndex = next
+                    }
+                    if self.pending {
+                        self.pending = false
+                        self.rotateDNS(session)
+                    }
+                }
+            }
+        }
+    }
+
+    override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
+        logger.info("Starting CertGuard full tunnel...")
+
+        let session = UUID()
+        settingsQueue.sync {
+            activeSession = session
+            resolverIndex = 53
+            updating = false
+            pending = false
+        }
+        let engine = FullTunnelEngine(packetFlow: packetFlow) { [weak self] in
+            self?.rotateDNS(session)
+        }
+        self.engine = engine
+
+        let settings = Self.makeSettings(index: 53)
 
         setTunnelNetworkSettings(settings) { [weak self] error in
             if let error {
@@ -66,6 +113,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
         logger.info("Stopping CertGuard full tunnel (reason: \(reason.rawValue))")
+        settingsQueue.sync { activeSession = nil }
         let engine = self.engine
         self.engine = nil
         let finish = {
@@ -90,15 +138,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         case "clear_cache":
             engine?.clearCache()
             completionHandler?(Data("ok".utf8))
-        case "halt_network":
-            engine?.engageNetworkHalt()
-            completionHandler?(Data("ok".utf8))
         case "audit":
             // Run the active audit inside the extension so its outbound probe sockets bypass
             // the tunnel and still work while all device packets are being dropped.
-            let policySnapshot = CertGuardStore.shared.loadPolicy()
-            Task {
-                let results = await NetworkAuditEngine.runAudit(policy: policySnapshot)
+            guard let engine else { completionHandler?(Data("[]".utf8)); return }
+            engine.runAudit { results in
                 let payloads = results.map { item in
                     AuditResultPayload(
                         host: item.host,
@@ -117,13 +161,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 let data = try? JSONEncoder().encode(payloads)
                 completionHandler?(data)
             }
-        case "reset_killswitch":
-            var policy = CertGuardStore.shared.loadPolicy()
-            policy.killSwitchEngaged = false
-            CertGuardStore.shared.savePolicy(policy)
-            engine?.reloadPolicy()
-            CertGuardStore.shared.updateStatus { $0.killSwitchEngaged = false }
-            completionHandler?(Data("ok".utf8))
         default:
             let status = CertGuardStore.shared.loadStatus()
             let encoder = JSONEncoder()

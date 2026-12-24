@@ -1,8 +1,21 @@
 import SwiftUI
+import UserNotifications
+#if os(iOS)
+import UIKit
+#endif
 
 struct SettingsView: View {
     @EnvironmentObject var vm: CertGuardViewModel
     @State private var newDomain = ""
+
+    private func notificationRow(_ title: String, _ status: UNNotificationSetting) -> some View {
+        let key = status == .notSupported ? "settings.notification.unavailable"
+            : (status == .enabled ? "common.enabled" : "common.disabled")
+        return LabeledContent(CertGuardLocalization.string(title)) {
+            Text(CertGuardLocalization.string(key))
+                .foregroundStyle(status == .enabled ? Color.green : (status == .disabled ? .orange : .secondary))
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -30,6 +43,24 @@ struct SettingsView: View {
                              : CertGuardLocalization.string("common.disabled", comment: ""))
                             .foregroundStyle(vm.notificationGranted ? .green : .orange)
                     }
+                    notificationRow("settings.notification.time_sensitive", vm.timeSensitiveSetting)
+                    #if os(iOS)
+                    notificationRow("settings.notification.critical", vm.criticalAlertSetting)
+                    if vm.notificationGranted && vm.criticalAlertSetting == .disabled {
+                        Button(CertGuardLocalization.string("settings.notification.request_critical")) {
+                            Task { await vm.requestNotificationPermission(critical: true) }
+                        }
+                    }
+                    if vm.criticalAlertSetting != .enabled {
+                        Text(CertGuardLocalization.string("settings.notification.time_sensitive.hint"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                        Link(CertGuardLocalization.string("settings.notification.open"), destination: url)
+                    }
+                    #endif
+                    notificationRow("settings.notification.sound", vm.soundEnabled ? .enabled : .disabled)
                     Button(CertGuardLocalization.string("settings.notification.test", comment: "")) {
                         Task { await vm.sendTestNotification() }
                     }
@@ -68,8 +99,13 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle(CertGuardLocalization.string("settings.title", comment: ""))
-            .onChange(of: vm.policy) { _, _ in
-                vm.savePolicy()
+            .onChange(of: vm.policy) { old, new in
+                // Ignore changes made by the tunnel and explicit allowlist edits.
+                var previous = old
+                previous.killSwitchEngaged = new.killSwitchEngaged
+                previous.haltNetworkSignature = new.haltNetworkSignature
+                previous.allowlistedDomains = new.allowlistedDomains
+                if previous != new { vm.savePolicy() }
             }
         }
     }

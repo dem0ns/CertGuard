@@ -15,7 +15,7 @@
 "shield.action.stop" = "Disable Protection";
 
 "killswitch.banner.title" = "Network Access Stopped";
-"killswitch.banner.subtitle" = "CVE-2026-114015 detected. All traffic is dropped. Switch networks or tap Resume to restore";
+"killswitch.banner.subtitle" = "CVE-2026-114015 detected. All traffic is dropped. Switch networks to auto-recover, or tap Resume and confirm.";
 "killswitch.reset" = "Resume Network";
 
 "metric.blocked" = "Attacks Blocked";
@@ -53,7 +53,7 @@
 
 "notification.threat.title" = "⚠️ CertGuard Blocked a Network Attack";
 "notification.test.title" = "CertGuard Notifications Active";
-"notification.test.body" = "You will receive immediate high-priority alerts whenever a TLS interception attack is detected.";
+"notification.test.body" = "This is a test notification to check banners and sound.";
 
 "logs.title" = "Security Logs";
 "logs.empty.title" = "No Security Alerts";
@@ -139,7 +139,22 @@
 "analysis.inconclusive.detail" = "Could not complete certificate chain probe for %1$@ (%2$@, %3$@): %4$@.";
 "liveactivity.network_restored" = "Safe";
 "liveactivity.network_halted" = "Blocked";
-"notification.cve.halted.title" = "⚠️ Network Access Stopped";
-"notification.cve.halted.body" = "CVE-2026-114015 detected. All network access stopped. Switch networks to resume.";
-"notification.network.restored.title" = "✅ Network Restored";
-"notification.network.restored.body" = "Certificate verification passed. Network access has been restored.";
+"notification.cve.halted.title" = "🚨 Certificate Attack — Network Blocked";
+"notification.cve.halted.body" = "Switch to a trusted network now. CertGuard detected signs of CVE-2026-114015.";
+"notification.network.restored.title" = "CertGuard Block Lifted";
+"notification.network.restored.body" = "A connection on the current network passed certificate verification.";
+"common.cancel" = "Cancel";
+"confirm.resume.title" = "Resume network access?";
+"confirm.resume.message" = "Only resume manually after you have confirmed the current network is trusted. If the attack is still present, traffic will be blocked again.";
+"confirm.resume.action" = "Resume";
+"confirm.disable.title" = "Disable protection?";
+"confirm.disable.message" = "The current network is marked dangerous. Disabling protection will stop blocking malicious traffic. Switch to a trusted network or confirm to continue.";
+"confirm.disable.action" = "Disable Protection";
+"settings.notification.time_sensitive" = "Time-Sensitive Notifications";
+"settings.notification.time_sensitive.hint" = "For a stronger alert, enable Sounds, Lock Screen and Banners, then set Banner Style to Persistent. Only authorized Critical Alerts can sound in silent mode.";
+"notification.halted.body" = "Switch to a trusted network now. CertGuard detected a critical certificate issue.";
+"settings.notification.critical" = "Critical Alerts";
+"settings.notification.unavailable" = "Unavailable";
+"settings.notification.request_critical" = "Request Critical Alerts";
+"settings.notification.open" = "Open Notification Settings";
+"settings.notification.sound" = "Sounds";

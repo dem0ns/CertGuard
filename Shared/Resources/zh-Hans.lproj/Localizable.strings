@@ -15,7 +15,7 @@
 "shield.action.stop" = "关闭证书防护";
 
 "killswitch.banner.title" = "网络访问已停止";
-"killswitch.banner.subtitle" = "检测到 CVE-2026-114015 攻击，已丢弃全部网络流量；切换网络或点击按钮后恢复";
+"killswitch.banner.subtitle" = "检测到 CVE-2026-114015 攻击，已丢弃全部网络流量；切换网络自动恢复，或点击「恢复网络访问」并确认。";
 "killswitch.reset" = "恢复网络访问";
 
 "metric.blocked" = "已拦截攻击";
@@ -53,7 +53,7 @@
 
 "notification.threat.title" = "⚠️ 证书守卫拦截到网络攻击";
 "notification.test.title" = "证书守卫通知正常";
-"notification.test.body" = "当检测到 TLS 证书劫持或异常链路时，将第一时间向你发出高优先级告警。";
+"notification.test.body" = "这是普通测试通知，用于检查横幅和声音。";
 
 "logs.title" = "安全日志";
 "logs.empty.title" = "暂无安全告警";
@@ -139,7 +139,22 @@
 "analysis.inconclusive.detail" = "无法完成 %1$@ (%2$@, %3$@) 的证书链探测：%4$@。";
 "liveactivity.network_restored" = "安全";
 "liveactivity.network_halted" = "已阻断";
-"notification.cve.halted.title" = "⚠️ 网络访问已停止";
-"notification.cve.halted.body" = "检测到 CVE-2026-114015 攻击，已停止全部网络访问；切换网络后自动恢复。";
-"notification.network.restored.title" = "✅ 网络已恢复正常";
-"notification.network.restored.body" = "当前网络证书校验通过，网络访问已恢复正常。";
+"notification.cve.halted.title" = "🚨 证书劫持风险，已断网";
+"notification.cve.halted.body" = "请立即切换到可信网络。检测到 CVE-2026-114015 攻击特征。";
+"notification.network.restored.title" = "CertGuard 已解除断网";
+"notification.network.restored.body" = "当前网络已有连接通过证书校验。";
+"common.cancel" = "取消";
+"confirm.resume.title" = "确认恢复网络访问？";
+"confirm.resume.message" = "请确认当前网络已可信后再手动恢复。如果攻击仍然存在，流量会被再次阻断。建议直接切换网络自动恢复。";
+"confirm.resume.action" = "确认恢复";
+"confirm.disable.title" = "确认关闭证书防护？";
+"confirm.disable.message" = "当前网络被判定为危险网络，关闭防护后将不再阻断恶意流量。建议先切换到可信网络；确定要继续吗？";
+"confirm.disable.action" = "确认关闭";
+"settings.notification.time_sensitive" = "时效性通知";
+"settings.notification.time_sensitive.hint" = "如需更醒目的提醒，请在系统通知设置中开启声音、锁定屏幕和横幅，并将横幅样式设为「持续」。只有获授权的关键警报才能在静音时响铃。";
+"notification.halted.body" = "请立即切换到可信网络。检测到高危证书异常。";
+"settings.notification.critical" = "关键警报";
+"settings.notification.unavailable" = "不可用";
+"settings.notification.request_critical" = "申请开启关键警报";
+"settings.notification.open" = "打开系统通知设置";
+"settings.notification.sound" = "通知声音";

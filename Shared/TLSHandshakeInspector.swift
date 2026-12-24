@@ -300,8 +300,7 @@ enum TLSHandshakeInspector {
     // MARK: - Certificate Chain Analyzer (CVE-2026-114015 & MitM Detection)
 
     static func analyze(probe: RawTLSProbeResult, policy: GuardPolicy) -> ChainAnalysisResult {
-        guard !probe.rawCertificates.isEmpty else {
-            let reason = probe.error ?? CertGuardLocalization.string("probe.error.no_cert", comment: "")
+        func inconclusive(_ reason: String) -> ChainAnalysisResult {
             return ChainAnalysisResult(
                 isSafe: false,
                 isInconclusive: true,
@@ -319,6 +318,9 @@ enum TLSHandshakeInspector {
             )
         }
 
+        guard !probe.rawCertificates.isEmpty else {
+            return inconclusive(probe.error ?? CertGuardLocalization.string("probe.error.no_cert", comment: ""))
+        }
         var summaries: [CertificateSummary] = []
         var secCerts: [SecCertificate] = []
 
@@ -380,7 +382,7 @@ enum TLSHandshakeInspector {
             )
         }
 
-        // RULE 1b (CRITICAL): Any non-leaf certificate rejected by Apple Security also breaks chain validation.
+        // RULE 1b (HIGH): Any non-leaf certificate rejected by Apple Security also breaks chain validation.
         if policy.detectMalformedLeaf,
            let badIndex = summaries.firstIndex(where: { !$0.appleSecurityParseable }) {
             let bad = summaries[badIndex]
@@ -393,10 +395,10 @@ enum TLSHandshakeInspector {
             return ChainAnalysisResult(
                 isSafe: false,
                 isInconclusive: false,
-                threatKind: .malformedLeafCVE2026114015,
-                severity: .critical,
+                threatKind: .untrustedCertificate,
+                severity: .high,
                 summary: String(
-                    format: CertGuardLocalization.string("alert.cve2026114015.summary", comment: ""),
+                    format: CertGuardLocalization.string("alert.untrusted.summary", comment: ""),
                     probe.host
                 ),
                 detail: detail,
@@ -439,63 +441,67 @@ enum TLSHandshakeInspector {
         }
 
         // RULE 3 (HIGH): Standard Apple SecTrust verification on intact chain
-        if policy.detectUntrustedCA, secCerts.count == probe.rawCertificates.count {
+        if policy.detectUntrustedCA {
+            guard secCerts.count == probe.rawCertificates.count else {
+                return inconclusive(CertGuardLocalization.string("probe.error.no_cert", comment: ""))
+            }
             let policyRef = SecPolicyCreateSSL(true, probe.host as CFString)
             var trust: SecTrust?
             let status = SecTrustCreateWithCertificates(secCerts as CFArray, policyRef, &trust)
-            if status == errSecSuccess, let trust {
-                var cfError: CFError?
-                var trusted = SecTrustEvaluateWithError(trust, &cfError)
+            guard status == errSecSuccess, let trust else {
+                return inconclusive(SecCopyErrorMessageString(status, nil) as String? ?? "SecTrust (\(status))")
+            }
+            var cfError: CFError?
+            var trusted = SecTrustEvaluateWithError(trust, &cfError)
 
-                // Some Apple services (e.g. courier.push.apple.com / APNs) carry an Apple-private
-                // host pinning requirement that ordinary third-party SecTrust evaluation cannot
-                // satisfy ("certificates do not meet pinning requirements", OSStatus -67612).
-                // Fall back to a chain-only SSL trust evaluation; hostname/SNI matching is still
-                // verified separately via matchesHost, and rogue/untrusted CAs still fail here.
-                if !trusted {
-                    let nsError = cfError as NSError?
-                    let isPinningRequirementFailure = nsError?.code == -67612
-                        || ((nsError?.userInfo[NSLocalizedDescriptionKey] as? String)?.contains("pinning requirements") ?? false)
-                    if isPinningRequirementFailure {
-                        var chainTrust: SecTrust?
-                        if SecTrustCreateWithCertificates(secCerts as CFArray, SecPolicyCreateSSL(true, nil), &chainTrust) == errSecSuccess,
-                           let chainTrust {
-                            var chainError: CFError?
-                            if SecTrustEvaluateWithError(chainTrust, &chainError) {
-                                trusted = true
-                                cfError = nil
-                            } else {
-                                cfError = chainError
-                            }
+            // Some Apple services (e.g. courier.push.apple.com / APNs) carry an Apple-private
+            // host pinning requirement that ordinary third-party SecTrust evaluation cannot
+            // satisfy ("certificates do not meet pinning requirements", OSStatus -67612).
+            // Fall back to a chain-only SSL trust evaluation; hostname/SNI matching is still
+            // verified separately via matchesHost, and rogue/untrusted CAs still fail here.
+            if !trusted {
+                let nsError = cfError as NSError?
+                let isPinningRequirementFailure = nsError?.code == -67612
+                    || ((nsError?.userInfo[NSLocalizedDescriptionKey] as? String)?.contains("pinning requirements") ?? false)
+                if isPinningRequirementFailure, matchesHost(host: probe.host, cert: summaries[0]) {
+                    var chainTrust: SecTrust?
+                    if SecTrustCreateWithCertificates(secCerts as CFArray, SecPolicyCreateSSL(true, nil), &chainTrust) == errSecSuccess,
+                       let chainTrust {
+                        var chainError: CFError?
+                        if SecTrustEvaluateWithError(chainTrust, &chainError) {
+                            trusted = true
+                            cfError = nil
+                        } else {
+                            cfError = chainError
                         }
                     }
                 }
+            }
 
-                if !trusted {
-                    let errDesc = (cfError as Error?)?.localizedDescription ?? "SecTrust evaluation failed"
-                    let leaf = summaries[0]
-                    let isHostnameIssue = !matchesHost(host: probe.host, cert: leaf)
-                    return ChainAnalysisResult(
-                        isSafe: false,
-                        isInconclusive: false,
-                        threatKind: isHostnameIssue ? .sniMismatch : .untrustedCertificate,
-                        severity: .high,
-                        summary: String(
-                            format: CertGuardLocalization.string("alert.untrusted.summary", comment: ""),
-                            probe.host
-                        ),
-                        detail: String(
-                            format: CertGuardLocalization.string("analysis.untrusted.detail", comment: ""),
-                            probe.host,
-                            probe.remoteIP,
-                            probe.tlsVersion,
-                            errDesc,
-                            leaf.subject,
-                            leaf.issuer
-                        ),
-                        certificates: summaries
-                    )
-                }
+            if !trusted {
+                let errDesc = (cfError as Error?)?.localizedDescription ?? "SecTrust evaluation failed"
+                let leaf = summaries[0]
+                let isHostnameIssue = !matchesHost(host: probe.host, cert: leaf)
+                return ChainAnalysisResult(
+                    isSafe: false,
+                    isInconclusive: false,
+                    threatKind: isHostnameIssue ? .sniMismatch : .untrustedCertificate,
+                    severity: .high,
+                    summary: String(
+                        format: CertGuardLocalization.string("alert.untrusted.summary", comment: ""),
+                        probe.host
+                    ),
+                    detail: String(
+                        format: CertGuardLocalization.string("analysis.untrusted.detail", comment: ""),
+                        probe.host,
+                        probe.remoteIP,
+                        probe.tlsVersion,
+                        errDesc,
+                        leaf.subject,
+                        leaf.issuer
+                    ),
+                    certificates: summaries
+                )
             }
         }
 
@@ -524,6 +530,7 @@ enum TLSHandshakeInspector {
                 return true
             }
         }
+        guard cert.sanDNSNames.isEmpty else { return false }
         // Fallback check CN= inside subject
         for part in cert.subject.split(separator: ",") {
             let trimmed = part.trimmingCharacters(in: .whitespaces)
@@ -1018,32 +1025,14 @@ enum NetworkAuditEngine {
         "github.com"
     ]
 
-    static func runAudit(targets: [String] = defaultTargets, policy: GuardPolicy) async -> [NetworkAuditTargetResult] {
-        await withTaskGroup(of: NetworkAuditTargetResult.self) { group in
+    static func runAudit(targets: [String] = defaultTargets, policy: GuardPolicy, recordEvents: Bool = true) async -> [NetworkAuditTargetResult] {
+        let completed = await withTaskGroup(of: NetworkAuditTargetResult.self) { group in
             for host in targets {
                 group.addTask {
-                    let start = Date()
+                    let start = DispatchTime.now().uptimeNanoseconds
                     let probe = TLSHandshakeInspector.probeRawCertificates(host: host, port: 443, timeoutSeconds: 5)
                     let analysis = TLSHandshakeInspector.analyze(probe: probe, policy: policy)
-                    let ms = Int(Date().timeIntervalSince(start) * 1000)
-
-                    if !analysis.isSafe, let kind = analysis.threatKind {
-                        let event = SecurityEvent(
-                            id: UUID(),
-                            timestamp: Date(),
-                            host: host,
-                            port: 443,
-                            remoteIP: probe.remoteIP,
-                            tlsVersion: probe.tlsVersion,
-                            threatKind: kind,
-                            severity: analysis.severity,
-                            action: .alertedOnly,
-                            summary: analysis.summary,
-                            detail: analysis.detail,
-                            certificates: analysis.certificates
-                        )
-                        CertGuardStore.shared.appendEvent(event)
-                    }
+                    let ms = Int((DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
 
                     return NetworkAuditTargetResult(
                         host: host,
@@ -1059,6 +1048,31 @@ enum NetworkAuditEngine {
                 results.append(item)
             }
             return results.sorted { $0.host < $1.host }
+        }
+        if recordEvents { Self.recordEvents(for: completed) }
+        return completed
+    }
+
+    static func recordEvents(for results: [NetworkAuditTargetResult]) {
+        for result in results {
+            let analysis = result.analysis
+            if !analysis.isSafe, let kind = analysis.threatKind {
+                let event = SecurityEvent(
+                    id: UUID(),
+                    timestamp: Date(),
+                    host: result.host,
+                    port: 443,
+                    remoteIP: result.remoteIP,
+                    tlsVersion: result.tlsVersion,
+                    threatKind: kind,
+                    severity: analysis.severity,
+                    action: .alertedOnly,
+                    summary: analysis.summary,
+                    detail: analysis.detail,
+                    certificates: analysis.certificates
+                )
+                CertGuardStore.shared.appendEvent(event)
+            }
         }
     }
 }

@@ -31,6 +31,7 @@
 		4BDDD45B048240FFEE422D6B /* PacketTunnelProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71B17D188CCB2F14DA71655A /* PacketTunnelProvider.swift */; };
 		537F16D561495392B9F19A6F /* LogsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C594D2818BAAC6B0D5E69FAA /* LogsView.swift */; };
 		57F8F87C6C40911BFC69703B /* SocketSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FE9B546CA8ECE804CB93032 /* SocketSupport.swift */; };
+		5971EF4CF9386028D14C44ED /* SecureResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2A482002034CF9B3216D12A /* SecureResolver.swift */; };
 		5B76D3B9938F36AFE6841A6D /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 9637F42F4489A2F0CA709E4D /* InfoPlist.strings */; };
 		5CBD6BFF4E15EBE83361E664 /* CertGuardWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = FB0D3617F91B4C5FA9195F85 /* CertGuardWidgets.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		5D70818DEDC3A0BE36EC35B0 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E651910CF69D144D6B7F02D /* SettingsView.swift */; };
@@ -57,8 +58,10 @@
 		B26E04FF95095E9031C77537 /* CertGuardConstants.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB166F25F0B977ABBEF7FD5 /* CertGuardConstants.swift */; };
 		BC6462AEB8BED491A7D75505 /* ASN1Parser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D81D9304E71E9C6390D0AE8 /* ASN1Parser.swift */; };
 		BCCB0A0EA9BD34E435DFBAF0 /* SecurityEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9065DA25C9862AF07EFDD76F /* SecurityEvent.swift */; };
+		BF2635E8AB2E6786F0993DA9 /* DNSMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1104D833E91F22A7C72FE93E /* DNSMessage.swift */; };
 		C1D2ACF0C8B7FE72CB2439C1 /* SocketSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FE9B546CA8ECE804CB93032 /* SocketSupport.swift */; };
 		C42A9DD051E89CF87E1DFFF1 /* ThreatActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF9183502F2DE8D781D9B4A7 /* ThreatActivityAttributes.swift */; };
+		C4C945D414991161931089AA /* SecureResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2A482002034CF9B3216D12A /* SecureResolver.swift */; };
 		C6707B59713E7B207B863EDD /* ThreatActivityController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7783A9412C4A4BC9653564D /* ThreatActivityController.swift */; };
 		C67A95AEE33B7A89DE29D287 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 732ED5FEB332FF43511787C1 /* PrivacyInfo.xcprivacy */; };
 		C6E156D8744FE33578345DA5 /* CertGuardMacPacketTunnel.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = E99E1CA1F1D71BEAF3367471 /* CertGuardMacPacketTunnel.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
@@ -70,6 +73,7 @@
 		DB1C03D891E38588680AE0D4 /* SecurityEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9065DA25C9862AF07EFDD76F /* SecurityEvent.swift */; };
 		E2500298DE918FF7D4DB032E /* ASN1Parser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D81D9304E71E9C6390D0AE8 /* ASN1Parser.swift */; };
 		E51163619E05152236F67767 /* SecurityEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9065DA25C9862AF07EFDD76F /* SecurityEvent.swift */; };
+		E6020C6514A75A7C2A5657B8 /* DNSMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1104D833E91F22A7C72FE93E /* DNSMessage.swift */; };
 		E67BD097DFBD09B54559FB29 /* FullTunnelEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5667D7988A6C8C26B48F43BF /* FullTunnelEngine.swift */; };
 		F010741F9B218B728549DBD6 /* ThreatActivityController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7783A9412C4A4BC9653564D /* ThreatActivityController.swift */; };
 		FCB82E6302778B252198C49A /* ThreatActivityController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7783A9412C4A4BC9653564D /* ThreatActivityController.swift */; };
@@ -126,6 +130,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		1104D833E91F22A7C72FE93E /* DNSMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DNSMessage.swift; sourceTree = "<group>"; };
 		1967E646C76A5F313043F448 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		1E651910CF69D144D6B7F02D /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		2D81D9304E71E9C6390D0AE8 /* ASN1Parser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ASN1Parser.swift; sourceTree = "<group>"; };
@@ -147,6 +152,7 @@
 		C594D2818BAAC6B0D5E69FAA /* LogsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogsView.swift; sourceTree = "<group>"; };
 		CA82EF3239E35481AA8EA2E0 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		CC50D7AECBCEBA75539CE8E5 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		D2A482002034CF9B3216D12A /* SecureResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecureResolver.swift; sourceTree = "<group>"; };
 		D34A0BF8A43C35815A6C44DD /* CertGuardMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CertGuardMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D3AC5B8D81D7F61F1970990C /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		DABCA16B615BDADD90ECACA9 /* CertGuardLocalization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CertGuardLocalization.swift; sourceTree = "<group>"; };
@@ -234,9 +240,11 @@
 		E1502C92EC3442AEF00B21C5 /* PacketTunnel */ = {
 			isa = PBXGroup;
 			children = (
+				1104D833E91F22A7C72FE93E /* DNSMessage.swift */,
 				5667D7988A6C8C26B48F43BF /* FullTunnelEngine.swift */,
 				5522E1119B4DFA7DD631705E /* HostVerifier.swift */,
 				71B17D188CCB2F14DA71655A /* PacketTunnelProvider.swift */,
+				D2A482002034CF9B3216D12A /* SecureResolver.swift */,
 				98CF6BB34873C407FA2404DE /* InfoPlist.strings */,
 			);
 			path = PacketTunnel;
@@ -458,9 +466,11 @@
 				71568E7033B430B527601860 /* ASN1Parser.swift in Sources */,
 				CCE2F6364AAF60D76ED971D6 /* CertGuardConstants.swift in Sources */,
 				46A8C8160A025FE14BA74748 /* CertGuardLocalization.swift in Sources */,
+				E6020C6514A75A7C2A5657B8 /* DNSMessage.swift in Sources */,
 				D140DE6CBE90855E3BAA7F8A /* FullTunnelEngine.swift in Sources */,
 				CE910EA4B48965BB371F0D64 /* HostVerifier.swift in Sources */,
 				D8FC294A0A8541D8915A0992 /* PacketTunnelProvider.swift in Sources */,
+				5971EF4CF9386028D14C44ED /* SecureResolver.swift in Sources */,
 				E51163619E05152236F67767 /* SecurityEvent.swift in Sources */,
 				3601B155C64F3D210720D804 /* SocketSupport.swift in Sources */,
 				9562DFB3354BA31785B8339C /* TLSHandshakeInspector.swift in Sources */,
@@ -505,9 +515,11 @@
 				438490D1B8AC8FA9A6CEF885 /* ASN1Parser.swift in Sources */,
 				1FE7E4317445427D4525040B /* CertGuardConstants.swift in Sources */,
 				7CFB13358BBA228DB1BCB2B8 /* CertGuardLocalization.swift in Sources */,
+				BF2635E8AB2E6786F0993DA9 /* DNSMessage.swift in Sources */,
 				E67BD097DFBD09B54559FB29 /* FullTunnelEngine.swift in Sources */,
 				A53108EA675A22237CD115E1 /* HostVerifier.swift in Sources */,
 				4BDDD45B048240FFEE422D6B /* PacketTunnelProvider.swift in Sources */,
+				C4C945D414991161931089AA /* SecureResolver.swift in Sources */,
 				BCCB0A0EA9BD34E435DFBAF0 /* SecurityEvent.swift in Sources */,
 				CB71254B8B459EA8777AD157 /* SocketSupport.swift in Sources */,
 				0547AC4FAFABEA7F3E7080B6 /* TLSHandshakeInspector.swift in Sources */,
@@ -632,7 +644,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 11;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -654,7 +666,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.0.1;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -756,7 +768,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 11;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -772,7 +784,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.0.1;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";

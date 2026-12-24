@@ -3,12 +3,25 @@ import NetworkExtension
 
 struct DashboardView: View {
     @EnvironmentObject var vm: CertGuardViewModel
+    @State private var showResumeConfirm = false
+    @State private var confirmedSignature = ""
+    @State private var showDisableConfirm = false
+
+    private func handleProtectionTap() {
+        // Never let a single accidental tap disable protection, especially while the
+        // emergency halt is active on a dangerous network. Starting protection is safe.
+        if vm.isProtected {
+            showDisableConfirm = true
+        } else {
+            Task { await vm.toggleProtection(enable: true) }
+        }
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
-                    if vm.policy.killSwitchEngaged {
+                    if vm.isNetworkHalted {
                         killSwitchBanner
                     }
 
@@ -53,7 +66,8 @@ struct DashboardView: View {
             }
             Spacer()
             Button(CertGuardLocalization.string("killswitch.reset", comment: "")) {
-                vm.resetKillSwitch()
+                confirmedSignature = vm.policy.haltNetworkSignature
+                showResumeConfirm = true
             }
             .buttonStyle(.borderedProminent)
             .tint(.white)
@@ -61,12 +75,23 @@ struct DashboardView: View {
         }
         .padding()
         .background(Color.red.gradient, in: RoundedRectangle(cornerRadius: 16))
+        .alert(
+            CertGuardLocalization.string("confirm.resume.title", comment: ""),
+            isPresented: $showResumeConfirm
+        ) {
+            Button(CertGuardLocalization.string("common.cancel", comment: ""), role: .cancel) {}
+            Button(CertGuardLocalization.string("confirm.resume.action", comment: ""), role: .destructive) {
+                vm.resetKillSwitch(confirmedSignature: confirmedSignature)
+            }
+        } message: {
+            Text(CertGuardLocalization.string("confirm.resume.message", comment: ""))
+        }
     }
 
     private var shieldHeroCard: some View {
         VStack(spacing: 18) {
             Button {
-                Task { await vm.toggleProtection() }
+                handleProtectionTap()
             } label: {
                 ZStack {
                     Circle()
@@ -94,7 +119,7 @@ struct DashboardView: View {
             }
 
             Button {
-                Task { await vm.toggleProtection() }
+                handleProtectionTap()
             } label: {
                 HStack {
                     if vm.isTransitioning {
@@ -115,6 +140,17 @@ struct DashboardView: View {
         .padding(22)
         .frame(maxWidth: .infinity)
         .background(cardBackground, in: RoundedRectangle(cornerRadius: 22))
+        .alert(
+            CertGuardLocalization.string("confirm.disable.title", comment: ""),
+            isPresented: $showDisableConfirm
+        ) {
+            Button(CertGuardLocalization.string("common.cancel", comment: ""), role: .cancel) {}
+            Button(CertGuardLocalization.string("confirm.disable.action", comment: ""), role: .destructive) {
+                Task { await vm.toggleProtection(enable: false) }
+            }
+        } message: {
+            Text(CertGuardLocalization.string("confirm.disable.message", comment: ""))
+        }
     }
 
     private var metricsRow: some View {
@@ -238,7 +274,7 @@ struct DashboardView: View {
     }
 
     private var shieldColor: Color {
-        if vm.policy.killSwitchEngaged { return .red }
+        if vm.isNetworkHalted { return .red }
         switch vm.vpnStatus {
         case .connected: return .green
         case .connecting, .reasserting: return .orange
@@ -247,12 +283,12 @@ struct DashboardView: View {
     }
 
     private var shieldSymbol: String {
-        if vm.policy.killSwitchEngaged { return "exclamationmark.shield.fill" }
+        if vm.isNetworkHalted { return "exclamationmark.shield.fill" }
         return vm.isProtected ? "checkmark.shield.fill" : "shield.slash.fill"
     }
 
     private var statusTitle: String {
-        if vm.policy.killSwitchEngaged {
+        if vm.isNetworkHalted {
             return CertGuardLocalization.string("status.killswitch", comment: "")
         }
         switch vm.vpnStatus {
@@ -264,7 +300,7 @@ struct DashboardView: View {
     }
 
     private var statusSubtitle: String {
-        if vm.policy.killSwitchEngaged {
+        if vm.isNetworkHalted {
             return CertGuardLocalization.string("killswitch.banner.subtitle", comment: "")
         }
         if vm.isProtected {

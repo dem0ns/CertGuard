@@ -13,24 +13,11 @@ private let kTCPRst: UInt8 = 0x04
 private let kTCPPsh: UInt8 = 0x08
 private let kTCPAck: UInt8 = 0x10
 
-private let kVirtualDNSBytes: [UInt8] = [198, 18, 0, 53]
-private let kPrimaryUpstreamDNSBytes: [UInt8] = [223, 5, 5, 5]
-
-private struct UpstreamResolver {
-    let family: UInt8
-    let addr: [UInt8]
+// Reserve this portion of the tunnel subnet for successive resolver identities.
+// Continue serving the old address while iOS applies new network settings.
+private func isVirtualDNS(_ addr: [UInt8]) -> Bool {
+    addr.count == 4 && addr.starts(with: [198, 18, 0]) && (53...253).contains(addr[3])
 }
-
-private let kUpstreamDNSList: [UpstreamResolver] = [
-    UpstreamResolver(family: 4, addr: [223, 5, 5, 5]),           // AliDNS
-    UpstreamResolver(family: 4, addr: [119, 29, 29, 29]),        // DNSPod
-    UpstreamResolver(family: 4, addr: [1, 1, 1, 1]),             // Cloudflare
-    UpstreamResolver(family: 4, addr: [8, 8, 8, 8]),             // Google
-    UpstreamResolver(family: 6, addr: [0x24, 0x00, 0x32, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01]), // AliDNS IPv6
-    UpstreamResolver(family: 6, addr: [0x24, 0x02, 0x4E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]), // DNSPod IPv6
-    UpstreamResolver(family: 6, addr: [0x26, 0x06, 0x47, 0x00, 0x47, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x11, 0x11]), // Cloudflare IPv6
-    UpstreamResolver(family: 6, addr: [0x20, 0x01, 0x48, 0x60, 0x48, 0x60, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x88, 0x88])  // Google IPv6
-]
 
 private let kOurMSS: UInt16 = 1360
 
@@ -166,6 +153,7 @@ private final class TCPFlow {
     var outboundFD: Int32 = -1
     var outboundConnecting = false
     var outboundConnected = false
+    var dnsRequests = [UInt16: DNSQuery]()
     var outboundConnectStarted = false
     var outboundConnectFailed = false
     var connectSource: DispatchSourceWrite?
@@ -224,27 +212,9 @@ private final class UDPFlow {
 }
 
 private final class DNSQuery {
-    struct Upstream {
-        let fd: Int32
-        let source: DispatchSourceRead
-    }
-
-    let key: String
-    let clientKey: FlowKey
-    let family: UInt8
-    let srcAddr: [UInt8]
-    let srcPort: UInt16
-    var upstreams: [Upstream] = []
-    let createdAt = Date()
-    var answered = false
-
-    init(key: String, clientKey: FlowKey, family: UInt8, srcAddr: [UInt8], srcPort: UInt16) {
-        self.key = key
-        self.clientKey = clientKey
-        self.family = family
-        self.srcAddr = srcAddr
-        self.srcPort = srcPort
-    }
+    let payload: Data
+    var cancel: (() -> Void)?
+    init(_ payload: Data) { self.payload = payload }
 }
 
 // MARK: - Full Tunnel Engine (Userspace TCP/UDP Transparent Proxy)
@@ -254,28 +224,32 @@ private final class DNSQuery {
 /// - TCP is terminated locally (minimal userspace TCP proxy), inspected after parsing the TLS
 ///   ClientHello SNI, verified with a raw TLS probe against the exact destination IP, and only
 ///   then bridged to an outbound socket.
-/// - DNS to the virtual resolver is raced against multiple public resolvers.
-final class FullTunnelEngine {
+/// - Virtual DNS uses authenticated HTTPS upstreams scoped to this network.
+/// Mutable engine state is confined to `queue`; asynchronous probes deliver their
+/// immutable snapshots back to that queue before touching any engine state.
+final class FullTunnelEngine: @unchecked Sendable {
     private let logger = Logger(subsystem: CertGuardConstants.tunnelBundleID, category: "TunnelEngine")
     private let queue = DispatchQueue(label: "fun.suse.certguard.tunnel.engine", qos: .userInitiated)
     private let packetFlow: NEPacketTunnelFlow
-    private let verifier = HostVerifier()
+    private lazy var verifier = HostVerifier(engineQueue: queue)
 
     private var running = false
     private var timer: DispatchSourceTimer?
     private var pathMonitor: NWPathMonitor?
     private let pathMonitorQueue = DispatchQueue(label: "fun.suse.certguard.tunnel.path", qos: .utility)
     private var lastPathSignature = ""
-    private var lastTransportSignature = ""
     private var primaryTransport = ""
     private var lastNetworkSignature = ""
     private var pendingRecoveryNotification = false
-    private var switchProbeInFlight = false
+    private var networkEpoch: UInt64 = 0
+    private var pathSatisfied = false
+    private var switchProbe: Task<Void, Never>?
     private var policy: GuardPolicy = CertGuardStore.shared.loadPolicy()
     private var ipID: UInt16 = 1
 
     private var tcpFlows: [FlowKey: TCPFlow] = [:]
     private var udpFlows: [FlowKey: UDPFlow] = [:]
+    private var resolver: SecureResolver?
     private var dnsQueries: [String: DNSQuery] = [:]
 
     private let maxTCPFlows = 1500
@@ -283,25 +257,28 @@ final class FullTunnelEngine {
     private let clientTCPIdleTimeout: TimeInterval = 180
     private let clientUDPIdleTimeout: TimeInterval = 60
 
-    init(packetFlow: NEPacketTunnelFlow) {
+    private let refreshResolver: () -> Void
+    private var hasSeenNetwork = false
+
+    init(packetFlow: NEPacketTunnelFlow, refreshResolver: @escaping () -> Void) {
+        self.refreshResolver = refreshResolver
         self.packetFlow = packetFlow
     }
 
     // MARK: Lifecycle
 
     func start() {
-        verifier.onThreatDetected = { [weak self] event, host in
-            self?.queue.async { self?.handleThreatDetected(event, host: host) }
-        }
-        verifier.onKillSwitch = { [weak self] in
-            self?.queue.async { self?.handleKillSwitchEngaged() }
-        }
-
         queue.async { [weak self] in
             guard let self else { return }
+            self.verifier.onThreatDetected = { [weak self] event, host in
+                self?.handleThreatDetected(event, host: host)
+            }
+            self.verifier.onKillSwitch = { [weak self] in
+                self?.engageNetworkHalt()
+            }
             self.running = true
             self.policy = CertGuardStore.shared.loadPolicy()
-            self.lastNetworkSignature = self.currentNetworkSignature()
+            self.verifier.isCurrentNetwork = { [weak self] in self?.isCurrentNetwork ?? false }
             self.startPathMonitorOnQueue()
 
             let timer = DispatchSource.makeTimerSource(queue: self.queue)
@@ -315,12 +292,10 @@ final class FullTunnelEngine {
     }
 
     func stop(completion: @escaping () -> Void) {
-        queue.async { [weak self] in
-            guard let self else {
-                completion()
-                return
-            }
+        queue.async { [self] in
             self.running = false
+            self.switchProbe?.cancel()
+            self.verifier.networkChanged()
             self.timer?.cancel()
             self.timer = nil
             self.pathMonitor?.cancel()
@@ -332,12 +307,9 @@ final class FullTunnelEngine {
             for flow in Array(self.udpFlows.values) {
                 self.closeUDPFlow(flow)
             }
-            for query in Array(self.dnsQueries.values) {
-                self.closeDNSQuery(query)
-            }
+            self.resetDNS()
             self.tcpFlows.removeAll()
             self.udpFlows.removeAll()
-            self.dnsQueries.removeAll()
             completion()
         }
     }
@@ -346,35 +318,59 @@ final class FullTunnelEngine {
         queue.async { [weak self] in
             guard let self else { return }
             let loaded = CertGuardStore.shared.loadPolicy()
+            if self.policy.killSwitchEngaged && !loaded.killSwitchEngaged {
+                self.refreshResolver()
+            }
             self.policy = loaded
             self.verifier.clearCache()
             if loaded.killSwitchEngaged {
-                self.lastNetworkSignature = self.currentNetworkSignature()
                 self.pendingRecoveryNotification = false
                 self.terminateAllFlows(excludingAllowlisted: false)
+                self.reconcileHalt()
             }
         }
     }
 
-    /// Called by the app when its active audit detects a CVE-2026-114015 attack.
-    func engageNetworkHalt() {
-        queue.async { [weak self] in
-            guard let self else { return }
-            self.policy = CertGuardStore.shared.loadPolicy()
-            if !self.policy.killSwitchEngaged {
-                var updated = self.policy
-                updated.killSwitchEngaged = true
-                CertGuardStore.shared.savePolicy(updated)
-                self.policy = updated
-            }
-            self.lastNetworkSignature = self.currentNetworkSignature()
-            self.pendingRecoveryNotification = false
-            self.terminateAllFlows(excludingAllowlisted: false)
+    private func engageNetworkHalt() {
+        // Enforce in memory even if the shared container is temporarily unavailable.
+        policy.killSwitchEngaged = true
+        policy.haltNetworkSignature = lastNetworkSignature
+        policy = CertGuardStore.shared.updatePolicy(fallback: policy) {
+            $0.killSwitchEngaged = true
+            $0.haltNetworkSignature = lastNetworkSignature
         }
+        CertGuardStore.shared.updateStatus { $0.killSwitchEngaged = true }
+        pendingRecoveryNotification = false
+        terminateAllFlows(excludingAllowlisted: false)
     }
 
     func clearCache() {
-        verifier.clearCache()
+        queue.async { [weak self] in self?.verifier.clearCache() }
+    }
+
+    func runAudit(completion: @escaping ([NetworkAuditTargetResult]) -> Void) {
+        queue.async {
+            guard self.isCurrentNetwork else { completion([]); return }
+            let epoch = self.networkEpoch
+            let snapshot = self.policy
+            Task {
+                let results = await NetworkAuditEngine.runAudit(policy: snapshot, recordEvents: false)
+                self.queue.async {
+                    guard epoch == self.networkEpoch, self.isCurrentNetwork else {
+                        completion([])
+                        return
+                    }
+                    if results.contains(where: {
+                        !$0.analysis.isSafe && !$0.analysis.isInconclusive &&
+                            $0.analysis.threatKind?.isCVE2026114015 == true
+                    }) {
+                        self.engageNetworkHalt()
+                    }
+                    NetworkAuditEngine.recordEvents(for: results)
+                    completion(results)
+                }
+            }
+        }
     }
 
     // MARK: Network Path Changes
@@ -384,102 +380,125 @@ final class FullTunnelEngine {
         monitor.pathUpdateHandler = { [weak self] path in
             guard let self else { return }
             let signature = Self.pathSignature(path)
-            let transport = Self.transportSignature(path)
             let transportKind = Self.primaryTransportKind(path)
             self.queue.async {
-                let isFirst = self.lastPathSignature.isEmpty
-                let signatureChanged = self.lastPathSignature != signature
-                let transportChanged = !self.lastTransportSignature.isEmpty
-                    && self.lastTransportSignature != transport
+                guard self.running else { return }
+                let changed = self.primaryTransport != transportKind || self.lastPathSignature != signature
                 self.lastPathSignature = signature
-                self.lastTransportSignature = transport
                 self.primaryTransport = transportKind
-                if isFirst {
-                    // Establish baseline with the active uplink already known.
-                    self.lastNetworkSignature = self.currentNetworkSignature()
-                    return
-                }
-                guard signatureChanged else { return }
-                self.handleNetworkChange(transportChanged: transportChanged)
+                self.pathSatisfied = path.status == .satisfied
+                self.handleNetworkChange(pathChanged: changed)
             }
         }
         monitor.start(queue: pathMonitorQueue)
         pathMonitor = monitor
     }
 
-    /// The emergency halt protects the network where the attack was observed.
-    /// Once the device joins a different network, release it automatically so new traffic
-    /// can be verified from scratch.
-    @discardableResult
-    private func clearKillSwitchOnNetworkChange() -> Bool {
-        let stored = CertGuardStore.shared.loadPolicy()
-        guard stored.killSwitchEngaged else { return false }
-        var updated = stored
-        updated.killSwitchEngaged = false
-        CertGuardStore.shared.savePolicy(updated)
-        self.policy = updated
-        CertGuardStore.shared.updateStatus { $0.killSwitchEngaged = false }
-        return true
+    private var isCurrentNetwork: Bool {
+        running && pathSatisfied && !lastNetworkSignature.isEmpty &&
+            currentNetworkSignature() == lastNetworkSignature
     }
 
-    private func handleNetworkChange(transportChanged: Bool = false) {
-        let newSignature = currentNetworkSignature()
-        let physicalChanged = !lastNetworkSignature.isEmpty
-            && !newSignature.isEmpty
-            && newSignature != lastNetworkSignature
-        lastNetworkSignature = newSignature
-        // A bare NWPath update while halted (same interfaces/addresses/transport) is NOT
-        // a network switch. Only release the kill switch on a real physical or transport
-        // change, otherwise iOS wakes us with path updates on an unchanged Wi-Fi network.
-        let realSwitch = physicalChanged || transportChanged
-        let wasHalted = realSwitch ? clearKillSwitchOnNetworkChange() : false
-        guard realSwitch else { return }
-        verifier.networkChanged()
-        terminateAllFlows(excludingAllowlisted: false)
-        if wasHalted {
+    // Never move a halt to a new network on policy reload. A detach or missing
+    // address invalidates outstanding work but cannot itself release a halt.
+    private func reconcileHalt() {
+        guard policy.killSwitchEngaged, isCurrentNetwork else { return }
+        policy = CertGuardStore.shared.updatePolicy(fallback: policy) {
+            $0.reconcileHalt(on: lastNetworkSignature)
+        }
+        if !policy.killSwitchEngaged {
+            CertGuardStore.shared.updateStatus { $0.killSwitchEngaged = false }
             pendingRecoveryNotification = true
         }
-        // Proactively probe an Apple host over the new network so a hostile MITM is
-        // detected immediately instead of waiting for some app to make a request.
+    }
+
+    private func handleNetworkChange(pathChanged: Bool = false) {
+        let signature = pathSatisfied ? currentNetworkSignature() : ""
+        let changed = signature != lastNetworkSignature
+        guard changed || pathChanged else { return }
+        lastNetworkSignature = signature
+        networkEpoch &+= 1
+        switchProbe?.cancel()
+        verifier.networkChanged()
+        terminateAllFlows(excludingAllowlisted: false)
+        guard !signature.isEmpty else { return }
+        let wasHalted = policy.killSwitchEngaged
+        reconcileHalt()
+        let shouldRefresh = hasSeenNetwork || (wasHalted && !policy.killSwitchEngaged)
+        hasSeenNetwork = true
+        // Invalidate stale flows synchronously, but don't repeatedly reapply
+        // routes for the brief cellular path and subsequent DHCP/IPv6 updates.
+        if shouldRefresh {
+            let epoch = networkEpoch
+            queue.asyncAfter(deadline: .now() + .milliseconds(650)) { [weak self] in
+                guard let self, self.networkEpoch == epoch, self.isCurrentNetwork,
+                      !self.policy.killSwitchEngaged else { return }
+                self.refreshResolver()
+            }
+        }
         probeAppleOnNetworkSwitch()
     }
 
     private func probeAppleOnNetworkSwitch() {
-        guard !switchProbeInFlight else { return }
-        switchProbeInFlight = true
-        let snapshot = CertGuardStore.shared.loadPolicy()
-        Task.detached { [weak self] in
+        let epoch = networkEpoch
+        let snapshot = policy
+        switchProbe = Task.detached { [weak self] in
             let hosts = ["www.apple.com", "amp-api-edge.apps.apple.com"]
             var detected: (host: String, probe: RawTLSProbeResult, analysis: ChainAnalysisResult)?
             for host in hosts {
+                guard !Task.isCancelled else { return }
                 let probe = TLSHandshakeInspector.probeRawCertificates(host: host, port: 443, timeoutSeconds: 4)
                 let analysis = TLSHandshakeInspector.analyze(probe: probe, policy: snapshot)
-                if !analysis.isSafe, !analysis.isInconclusive {
+                if !analysis.isSafe, !analysis.isInconclusive, analysis.threatKind?.isCVE2026114015 == true {
                     detected = (host, probe, analysis)
                     break
                 }
             }
-            guard let self else { return }
+            guard let self, let detected, !Task.isCancelled else { return }
             self.queue.async {
-                self.switchProbeInFlight = false
-                guard let detected else { return }
+                guard self.networkEpoch == epoch, self.isCurrentNetwork else { return }
                 let kind = detected.analysis.threatKind ?? .untrustedCertificate
                 guard kind.isCVE2026114015 else { return }
                 self.logger.info("probeAppleOnNetworkSwitch detected host=\(detected.host, privacy: .public) kind=\(kind.rawValue, privacy: .public)")
-                var policy = CertGuardStore.shared.loadPolicy()
-                guard !policy.killSwitchEngaged else { return }
-                policy.killSwitchEngaged = true
-                CertGuardStore.shared.savePolicy(policy)
-                self.policy = policy
-                CertGuardStore.shared.updateStatus { status in
-                    status.blockedAttacks += 1
-                    status.lastThreatHost = detected.host
-                    status.lastThreatTime = Date()
-                    status.killSwitchEngaged = true
+                // The app-side audit may have engaged the halt a moment earlier on the same
+                // network. Re-affirm it (with this network's signature) and STILL make sure
+                // the user gets the notification + Live Activity — never return early here.
+                let alreadyHalted = self.policy.killSwitchEngaged
+                self.engageNetworkHalt()
+
+                let now = Date()
+                let status = CertGuardStore.shared.loadStatus()
+                let recentSameAttack = alreadyHalted
+                    && status.lastThreatHost == detected.host
+                    && (status.lastThreatTime.map { now.timeIntervalSince($0) < 10 } ?? false)
+                if !recentSameAttack {
+                    CertGuardStore.shared.updateStatus { status in
+                        status.blockedAttacks += 1
+                        status.lastThreatHost = detected.host
+                        status.lastThreatTime = now
+                        status.killSwitchEngaged = true
+                    }
+                    let event = SecurityEvent(
+                        id: UUID(),
+                        timestamp: now,
+                        host: detected.host,
+                        port: 443,
+                        remoteIP: detected.probe.remoteIP,
+                        tlsVersion: detected.probe.tlsVersion,
+                        threatKind: kind,
+                        severity: detected.analysis.severity,
+                        action: .killSwitchTriggered,
+                        summary: detected.analysis.summary,
+                        detail: detected.analysis.detail,
+                        certificates: detected.analysis.certificates
+                    )
+                    CertGuardStore.shared.appendEvent(event)
                 }
                 let event = SecurityEvent(
-                    id: UUID(),
-                    timestamp: Date(),
+                    id: recentSameAttack
+                        ? (CertGuardStore.shared.loadEvents().first(where: { $0.host == detected.host && $0.threatKind == kind })?.id ?? UUID())
+                        : UUID(),
+                    timestamp: now,
                     host: detected.host,
                     port: 443,
                     remoteIP: detected.probe.remoteIP,
@@ -491,31 +510,24 @@ final class FullTunnelEngine {
                     detail: detected.analysis.detail,
                     certificates: detected.analysis.certificates
                 )
-                CertGuardStore.shared.appendEvent(event)
                 #if os(iOS)
                 let blockedCount = CertGuardStore.shared.loadStatus().blockedAttacks
                 ThreatActivityController.raise(for: event, blockedCount: blockedCount, networkHalted: true)
-                let content = UNMutableNotificationContent()
-                content.title = CertGuardLocalization.string("notification.cve.halted.title", comment: "")
-                content.subtitle = detected.host
-                content.body = CertGuardLocalization.string("notification.cve.halted.body", comment: "")
-                content.sound = .default
-                content.interruptionLevel = .timeSensitive
-                let request = UNNotificationRequest(
-                    identifier: "certguard-switch-\(UUID().uuidString)",
-                    content: content,
-                    trigger: nil
-                )
-                UNUserNotificationCenter.current().add(request)
+                if self.policy.notifyOnThreat { ThreatNotification.post(event) }
                 #endif
                 self.logger.info("probeAppleOnNetworkSwitch engaged kill switch; notification + activity raised")
-                self.terminateAllFlows(excludingAllowlisted: false)
             }
         }
     }
 
     private func notifyNetworkRestoredIfNeeded() {
         guard pendingRecoveryNotification else { return }
+        // A fresh halt may have been engaged in the meantime (e.g. the switch probe detected
+        // an attack): never let a stale "network restored" tear down the new threat state.
+        if CertGuardStore.shared.loadPolicy().killSwitchEngaged {
+            pendingRecoveryNotification = false
+            return
+        }
         pendingRecoveryNotification = false
         #if os(iOS)
         let content = UNMutableNotificationContent()
@@ -539,7 +551,7 @@ final class FullTunnelEngine {
         var ifaddr: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return "" }
         defer { freeifaddrs(first) }
-        var parts: [String] = []
+        var parts = Set<String>()
         var ptr: UnsafeMutablePointer<ifaddrs>? = first
         while let current = ptr {
             let flags = current.pointee.ifa_flags
@@ -563,11 +575,19 @@ final class FullTunnelEngine {
                     if getnameinfo(addr, len, &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
                         let ip = String(cString: host).lowercased()
                         if family == AF_INET {
-                            parts.append("\(name)|4|\(ip)")
-                        } else if !ip.hasPrefix("fe80") && !ip.hasPrefix("::1") {
-                            // Use IPv6 /64 prefix to avoid temporary privacy-address churn.
-                            let prefix = ip.split(separator: ":").prefix(4).joined(separator: ":")
-                            parts.append("\(name)|6|\(prefix)")
+                            if !ip.hasPrefix("169.254.") && ip != "0.0.0.0" {
+                                parts.insert("\(name)|4|\(ip)")
+                            }
+                        } else {
+                            // Read the binary /64; textual "::" compression skips zero groups.
+                            var address = UnsafeRawPointer(addr).assumingMemoryBound(to: sockaddr_in6.self).pointee.sin6_addr
+                            let bytes = withUnsafeBytes(of: &address) { Array($0.prefix(8)) }
+                            if !(bytes[0] == 0xfe && bytes[1] & 0xc0 == 0x80), bytes.contains(where: { $0 != 0 }) {
+                                let prefix = stride(from: 0, to: 8, by: 2).map {
+                                    String(Int(bytes[$0]) * 256 + Int(bytes[$0 + 1]), radix: 16)
+                                }.joined(separator: ":")
+                                parts.insert("\(name)|6|\(prefix)")
+                            }
                         }
                     }
                 }
@@ -584,37 +604,10 @@ final class FullTunnelEngine {
         return "other"
     }
 
-    private static func transportSignature(_ path: Network.NWPath) -> String {
-        let wifi = path.usesInterfaceType(.wifi) ? 1 : 0
-        let cellular = path.usesInterfaceType(.cellular) ? 1 : 0
-        let wired = path.usesInterfaceType(.wiredEthernet) ? 1 : 0
-        return "wifi=\(wifi)|cellular=\(cellular)|wired=\(wired)"
-    }
-
     private static func pathSignature(_ path: Network.NWPath) -> String {
-        let status: String
-        switch path.status {
-        case .satisfied: status = "satisfied"
-        case .unsatisfied: status = "unsatisfied"
-        case .requiresConnection: status = "requiresConnection"
-        @unknown default: status = "unknown"
-        }
-        let interfaces = path.availableInterfaces
-            .map { "\($0.name):\(Self.interfaceTypeName($0.type))" }
-            .sorted()
-            .joined(separator: ",")
-        return "\(status)|\(interfaces)"
-    }
-
-    private static func interfaceTypeName(_ type: Network.NWInterface.InterfaceType) -> String {
-        switch type {
-        case .wifi: return "wifi"
-        case .cellular: return "cellular"
-        case .wiredEthernet: return "wired"
-        case .loopback: return "loopback"
-        case .other: return "other"
-        @unknown default: return "unknown"
-        }
+        // A secondary cellular interface appearing under Wi-Fi must not interrupt TLS.
+        let gateways = path.gateways.map { String(describing: $0) }.sorted().joined(separator: ",")
+        return "\(path.status)|\(gateways)"
     }
 
     // MARK: Packet Reading / Writing
@@ -678,24 +671,15 @@ final class FullTunnelEngine {
         }
     }
 
-    private func sendDNSFailure(family: UInt8, srcAddr: [UInt8], srcPort: UInt16, query: Data) {
-        guard query.count >= 12 else { return }
-        var resp = [UInt8](query)
-        // QR=1, RD keep, RA=1, RCODE=SERVFAIL(2). SERVFAIL is a temporary error and is not
-        // negatively cached by mDNSResponder, so a page that failed during kill switch
-        // works immediately once the network is restored.
-        resp[2] = (resp[2] & 0x01) | 0x80
-        resp[3] = (resp[3] & 0xF0) | 0x80 | 0x02
-        resp[6] = 0; resp[7] = 0   // ANCOUNT
-        resp[8] = 0; resp[9] = 0   // NSCOUNT
-        resp[10] = 0; resp[11] = 0 // ARCOUNT
+    private func sendDNSFailure(server: [UInt8], family: UInt8, srcAddr: [UInt8], srcPort: UInt16, query: Data) {
+        guard let resp = DNSMessage.replyHeader(for: query) else { return }
         let packet = buildUDPPacket(
             family: family,
-            srcAddr: kVirtualDNSBytes,
+            srcAddr: server,
             srcPort: 53,
             dstAddr: srcAddr,
             dstPort: srcPort,
-            payload: Data(resp)
+            payload: resp
         )
         writePacket(packet, family: family)
     }
@@ -721,20 +705,8 @@ final class FullTunnelEngine {
                 sendRawRST(family: family, srcAddr: dstAddr, srcPort: dstPort, dstAddr: srcAddr, dstPort: srcPort, seq: 0, ack: seq &+ segLen)
             }
         } else if proto == 17 {
-            // DNS under kill switch: answer NXDOMAIN immediately so Safari/apps show
-            // "server not found" at once instead of retrying a dropped/ICMP DNS query.
-            let udp = [UInt8](payload)
-            if udp.count >= 12 {
-                let srcPortU = readBE16(udp, 0)
-                let dstPortU = readBE16(udp, 2)
-                let udpLen = Int(readBE16(udp, 4))
-                let udpEnd = min(udp.count, max(8, udpLen))
-                if family == 4, dstPortU == 53, dstAddr == kVirtualDNSBytes, udpEnd >= 12 {
-                    let dns = Data(udp[8..<udpEnd])
-                    sendDNSFailure(family: 4, srcAddr: srcAddr, srcPort: srcPortU, query: dns)
-                    return
-                }
-            }
+            // Also reject UDP DNS at the transport layer. A synthetic DNS
+            // error can keep a host unreachable after the halt is lifted.
             let quoteLen = min(raw.count, headerLen + 8)
             let quote = Data(raw.prefix(quoteLen))
             if family == 4 {
@@ -834,7 +806,9 @@ final class FullTunnelEngine {
                 payload: Data(),
                 mssOption: kOurMSS
             )
-            if !policy.killSwitchEngaged {
+            if isPlainDNSPort(flow) {
+                flow.inspectionState = .allowed
+            } else if !policy.killSwitchEngaged {
                 startOutboundConnection(flow)
             }
             return
@@ -961,6 +935,10 @@ final class FullTunnelEngine {
             if flow.clientFinReceived { return }
             flow.clientNextSeq = flow.clientNextSeq &+ 1
             flow.clientFinReceived = true
+            if isPlainDNSPort(flow), flow.dnsRequests.isEmpty {
+                flow.upstreamEOF = true
+                flushPendingRead(flow)
+            }
             if flow.inspectionState == .allowed, flow.outboundConnected, flow.outboundFD >= 0 {
                 Darwin.shutdown(flow.outboundFD, SHUT_WR)
             }
@@ -968,6 +946,10 @@ final class FullTunnelEngine {
     }
 
     private func feedClientData(_ flow: TCPFlow, _ data: Data) {
+        if isPlainDNSPort(flow) {
+            receiveTCPDNS(flow, data)
+            return
+        }
         switch flow.inspectionState {
         case .blocked:
             return
@@ -1225,7 +1207,11 @@ final class FullTunnelEngine {
             error: nil
         )
         let analysis = TLSHandshakeInspector.analyze(probe: probe, policy: policy)
-        let outcome = verifier.handlePassiveAnalysis(
+        guard isCurrentNetwork else {
+            blockFlow(flow, reason: "network-changed")
+            return
+        }
+        let outcome = verifier.handleAnalysis(
             host: host,
             port: flow.dstPort,
             remoteIP: remoteIP,
@@ -1261,23 +1247,16 @@ final class FullTunnelEngine {
     }
 
     private func isPlainDNSPort(_ flow: TCPFlow) -> Bool {
-        flow.family == 4 && flow.dstPort == 53 && flow.dstAddr == kVirtualDNSBytes
+        flow.family == 4 && flow.dstPort == 53 && isVirtualDNS(flow.dstAddr)
     }
 
     // MARK: Outbound TCP Socket
-
-    private func outboundTarget(for flow: TCPFlow) -> ([UInt8], UInt16) {
-        if isPlainDNSPort(flow) {
-            return (kPrimaryUpstreamDNSBytes, flow.dstPort)
-        }
-        return (flow.dstAddr, flow.dstPort)
-    }
 
     private func startOutboundConnection(_ flow: TCPFlow) {
         guard !flow.outboundConnectStarted, !flow.closed, flow.outboundFD < 0 else { return }
         flow.outboundConnectStarted = true
 
-        let (targetAddr, targetPort) = outboundTarget(for: flow)
+        let (targetAddr, targetPort) = (flow.dstAddr, flow.dstPort)
         let fd = Darwin.socket(flow.family == 6 ? AF_INET6 : AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else {
             flow.outboundConnectFailed = true
@@ -1496,6 +1475,8 @@ final class FullTunnelEngine {
     private func closeTCPFlow(_ flow: TCPFlow, sendRST: Bool) {
         guard !flow.closed else { return }
         flow.closed = true
+        for request in flow.dnsRequests.values { request.cancel?() }
+        flow.dnsRequests.removeAll()
         if tcpFlows[flow.key] === flow {
             tcpFlows.removeValue(forKey: flow.key)
         }
@@ -1506,7 +1487,6 @@ final class FullTunnelEngine {
         flow.connectSource = nil
         cancelReadSource(flow)
         removeWriteSource(flow)
-        cancelReadSource(flow)
         if flow.outboundFD >= 0 {
             Darwin.close(flow.outboundFD)
             flow.outboundFD = -1
@@ -1542,8 +1522,8 @@ final class FullTunnelEngine {
         if family == 6, dstAddr.first == 0xFF { return }
 
         // Virtual DNS resolver
-        if family == 4, dstPort == 53, dstAddr == kVirtualDNSBytes {
-            startDNSQuery(family: family, srcAddr: srcAddr, srcPort: srcPort, payload: payload)
+        if family == 4, dstPort == 53, isVirtualDNS(dstAddr) {
+            startDNSQuery(server: dstAddr, family: family, srcAddr: srcAddr, srcPort: srcPort, payload: payload)
             return
         }
 
@@ -1650,88 +1630,90 @@ final class FullTunnelEngine {
 
     // MARK: Virtual DNS Resolver
 
-    private func startDNSQuery(family: UInt8, srcAddr: [UInt8], srcPort: UInt16, payload: Data) {
-        guard payload.count >= 12 else { return }
-        let bytes = [UInt8](payload)
-        let dnsID = readBE16(bytes, 0)
-        let srcKey = "\(family)-\(addressString(family: family, bytes: srcAddr))-\(srcPort)-\(dnsID)"
+    private func resetDNS() {
+        resolver?.invalidate()
+        resolver = nil
+        dnsQueries.removeAll()
+    }
 
-        if let existing = dnsQueries[srcKey] {
-            // Retransmit to all upstreams
-            for upstream in existing.upstreams {
-                _ = payload.withUnsafeBytes { raw -> Int in
-                    guard let base = raw.baseAddress else { return -1 }
-                    return Darwin.send(upstream.fd, base, payload.count, 0)
+    private func resolveDNS(_ query: DNSQuery, deliver: @escaping (Data?) -> Void) {
+        let epoch = networkEpoch
+        if resolver == nil { resolver = SecureResolver() }
+        query.cancel = resolver?.resolve(query.payload) { [weak self, weak query] answer in
+            self?.queue.async { [weak self, weak query] in
+                guard let self, let query, self.networkEpoch == epoch else { return }
+                // A short address change may fall between maintenance ticks.
+                // Release the exact pending operation even when its reply is stale.
+                guard self.isCurrentNetwork, !self.policy.killSwitchEngaged else {
+                    deliver(nil)
+                    return
                 }
+                deliver(answer ?? DNSMessage.replyHeader(for: query.payload))
             }
+        }
+    }
+
+    private func startDNSQuery(server: [UInt8], family: UInt8, srcAddr: [UInt8], srcPort: UInt16, payload: Data) {
+        guard isCurrentNetwork, DNSMessage.replyHeader(for: payload) != nil else { return }
+        let dnsID = readBE16(Array(payload.prefix(2)), 0)
+        let key = "\(server[3])-\(family)-\(addressString(family: family, bytes: srcAddr))-\(srcPort)-\(dnsID)"
+        if let previous = dnsQueries[key] {
+            if previous.payload == payload { return }
+            previous.cancel?()
+        } else if dnsQueries.count >= 128 {
+            sendDNSFailure(server: server, family: family, srcAddr: srcAddr, srcPort: srcPort, query: payload)
             return
         }
-
-        let key = FlowKey(family: family, proto: 17, srcAddr: srcAddr, srcPort: srcPort, dstAddr: kVirtualDNSBytes, dstPort: 53)
-        let query = DNSQuery(key: srcKey, clientKey: key, family: family, srcAddr: srcAddr, srcPort: srcPort)
-        dnsQueries[srcKey] = query
-
-        for resolver in kUpstreamDNSList {
-            let fd = Darwin.socket(resolver.family == 6 ? AF_INET6 : AF_INET, SOCK_DGRAM, 0)
-            guard fd >= 0 else { continue }
-            let flags = fcntl(fd, F_GETFL, 0)
-            _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
-
-            let sockAddr = makeSockAddr(family: resolver.family, addr: resolver.addr, port: 53)
-            let connectResult = sockAddr.withUnsafeBytes { raw -> Int32 in
-                guard let base = raw.bindMemory(to: sockaddr.self).baseAddress else { return -1 }
-                return Darwin.connect(fd, base, socklen_t(sockAddr.count))
-            }
-            guard connectResult == 0 else {
-                Darwin.close(fd)
-                continue
-            }
-
-            _ = payload.withUnsafeBytes { raw -> Int in
-                guard let base = raw.baseAddress else { return -1 }
-                return Darwin.send(fd, base, payload.count, 0)
-            }
-
-            let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
-            source.setEventHandler { [weak self] in
-                self?.handleDNSResponse(queryKey: srcKey, fd: fd)
-            }
-            source.resume()
-            query.upstreams.append(DNSQuery.Upstream(fd: fd, source: source))
-        }
-
-        if query.upstreams.isEmpty {
-            dnsQueries.removeValue(forKey: srcKey)
+        let query = DNSQuery(payload)
+        dnsQueries[key] = query
+        resolveDNS(query) { [weak self, weak query] answer in
+            guard let self, let query, self.dnsQueries[key] === query else { return }
+            self.dnsQueries.removeValue(forKey: key)
+            guard let answer else { return }
+            // A truncated reply asks the stub to retry over our TCP listener.
+            let reply = answer.count <= DNSMessage.udpLimit(payload)
+                ? answer : DNSMessage.replyHeader(for: payload, truncated: true)
+            guard let reply else { return }
+            let packet = self.buildUDPPacket(family: family, srcAddr: server,
+                srcPort: 53, dstAddr: srcAddr, dstPort: srcPort, payload: reply)
+            self.writePacket(packet, family: family)
         }
     }
 
-    private func handleDNSResponse(queryKey: String, fd: Int32) {
-        guard let query = dnsQueries[queryKey], !query.answered else { return }
-        var buffer = [UInt8](repeating: 0, count: 4096)
-        let n = Darwin.recv(fd, &buffer, buffer.count, 0)
-        guard n > 0 else { return }
-
-        query.answered = true
-        let payload = Data(buffer[0..<n])
-        let packet = buildUDPPacket(
-            family: query.family,
-            srcAddr: kVirtualDNSBytes,
-            srcPort: 53,
-            dstAddr: query.srcAddr,
-            dstPort: query.srcPort,
-            payload: payload
-        )
-        writePacket(packet, family: query.family)
-        closeDNSQuery(query)
-        dnsQueries.removeValue(forKey: queryKey)
-    }
-
-    private func closeDNSQuery(_ query: DNSQuery) {
-        for upstream in query.upstreams {
-            upstream.source.cancel()
-            Darwin.close(upstream.fd)
+    // TCP DNS frames may be split across segments or pipelined on one connection.
+    private func receiveTCPDNS(_ flow: TCPFlow, _ data: Data) {
+        flow.pendingWrite.append(data)
+        while flow.pendingWrite.count >= 2 {
+            let size = Int(readBE16(Array(flow.pendingWrite.prefix(2)), 0))
+            guard size >= 12, size <= 16384, flow.dnsRequests.count < 16,
+                  flow.pendingRead.count < 262144, isCurrentNetwork else {
+                blockFlow(flow, reason: "dns-limits")
+                return
+            }
+            guard flow.pendingWrite.count >= size + 2 else { return }
+            let payload = Data(flow.pendingWrite.dropFirst(2).prefix(size))
+            flow.pendingWrite.removeFirst(2 + size)
+            let id = readBE16(Array(payload.prefix(2)), 0)
+            guard DNSMessage.replyHeader(for: payload) != nil, flow.dnsRequests[id] == nil else {
+                blockFlow(flow, reason: "invalid-dns")
+                return
+            }
+            let query = DNSQuery(payload)
+            flow.dnsRequests[id] = query
+            resolveDNS(query) { [weak self, weak flow, weak query] answer in
+                guard let self, let flow, let query, !flow.closed,
+                      flow.dnsRequests[id] === query else { return }
+                flow.dnsRequests.removeValue(forKey: id)
+                guard let answer, answer.count <= 65535 else {
+                    self.blockFlow(flow, reason: "dns-path-changed")
+                    return
+                }
+                appendBE16(&flow.pendingRead, UInt16(answer.count))
+                flow.pendingRead.append(answer)
+                if flow.clientFinReceived && flow.dnsRequests.isEmpty { flow.upstreamEOF = true }
+                self.flushPendingRead(flow)
+            }
         }
-        query.upstreams.removeAll()
     }
 
     // MARK: Threat / Kill Switch Handling
@@ -1741,13 +1723,6 @@ final class FullTunnelEngine {
         if policy.blockOnThreat {
             terminateFlows(host: host)
         }
-    }
-
-    private func handleKillSwitchEngaged() {
-        policy = CertGuardStore.shared.loadPolicy()
-        lastNetworkSignature = currentNetworkSignature()
-        pendingRecoveryNotification = false
-        terminateAllFlows(excludingAllowlisted: false)
     }
 
     private func terminateFlows(host: String) {
@@ -1771,12 +1746,7 @@ final class FullTunnelEngine {
             if excludingAllowlisted && flow.dstPort == 53 { continue }
             closeUDPFlow(flow)
         }
-        if !excludingAllowlisted {
-            for query in Array(dnsQueries.values) {
-                closeDNSQuery(query)
-            }
-            dnsQueries.removeAll()
-        }
+        if !excludingAllowlisted { resetDNS() }
     }
 
     // MARK: Periodic Maintenance
@@ -1784,10 +1754,7 @@ final class FullTunnelEngine {
     private func tick() {
         let now = Date()
 
-        let currentSignature = currentNetworkSignature()
-        if !currentSignature.isEmpty, !lastNetworkSignature.isEmpty, currentSignature != lastNetworkSignature {
-            handleNetworkChange()
-        }
+        handleNetworkChange()
 
         for flow in Array(tcpFlows.values) {
             if flow.closed { continue }
@@ -1819,12 +1786,6 @@ final class FullTunnelEngine {
             }
         }
 
-        for query in Array(dnsQueries.values) {
-            if now.timeIntervalSince(query.createdAt) > 5 {
-                closeDNSQuery(query)
-                dnsQueries.removeValue(forKey: query.key)
-            }
-        }
     }
 
     // MARK: Packet Builders

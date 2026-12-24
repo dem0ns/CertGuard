@@ -17,6 +17,7 @@ struct CertGuardApp: App {
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {
                         vm.syncThreatActivityIfNeeded()
+                        Task { await vm.checkNotificationStatus() }
                     }
                 }
         }
@@ -57,5 +58,10 @@ struct ContentView: View {
                 }
         }
         .tint(Color("AccentColor"))
+        #if os(iOS)
+        .sensoryFeedback(.error, trigger: vm.isNetworkHalted) { wasHalted, isHalted in
+            !wasHalted && isHalted && vm.policy.notifyOnThreat
+        }
+        #endif
     }
 }

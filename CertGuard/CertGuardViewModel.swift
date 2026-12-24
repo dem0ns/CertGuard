@@ -11,28 +11,40 @@ final class CertGuardViewModel: ObservableObject {
     @Published var policy: GuardPolicy = CertGuardStore.shared.loadPolicy()
     @Published var events: [SecurityEvent] = CertGuardStore.shared.loadEvents()
     @Published var auditResults: [NetworkAuditTargetResult] = []
+    @Published private(set) var isUpdatingVPN = true
     @Published var isAuditing: Bool = false
     @Published var errorMessage: String?
     @Published var notificationGranted: Bool = false
+    @Published private(set) var timeSensitiveSetting: UNNotificationSetting = .notSupported
+    @Published private(set) var criticalAlertSetting: UNNotificationSetting = .notSupported
+    @Published private(set) var soundEnabled = false
 
     private var manager: NETunnelProviderManager?
     private var statusObserver: NSObjectProtocol?
     private var refreshTimer: Timer?
     private var auditTimer: Timer?
-    private var hasRunAutoAudit = false
     private var pathMonitor: NWPathMonitor?
     private let pathMonitorQueue = DispatchQueue(label: "fun.suse.certguard.app.path", qos: .utility)
-    private var lastPathSignature = ""
+    private var hasReceivedPath = false
+    private var auditGeneration = 0
+    private var scheduledAudit: Task<Void, Never>?
     private var lastKnownHalted = false
     private var lastRestoreAt: Date?
+    private var pendingRestoreSince: Date?
+    private var lastRaisedEventID: UUID?
+    private var lastRaisedAsHalted: Bool = false
 
     init() {
         setupNotificationObserver()
         Task {
             await loadVPNManager()
+            isUpdatingVPN = false
             await checkNotificationStatus()
+            if !notificationGranted {
+                await requestNotificationPermission()
+            }
             syncThreatActivityIfNeeded()
-            await runAutoAuditIfNeeded()
+            await runNetworkAudit()
         }
         startPolling()
         startAuditTimer()
@@ -46,14 +58,20 @@ final class CertGuardViewModel: ObservableObject {
         refreshTimer?.invalidate()
         auditTimer?.invalidate()
         pathMonitor?.cancel()
+        scheduledAudit?.cancel()
     }
 
     var isProtected: Bool {
         vpnStatus == .connected
     }
 
+    // A persisted halt can outlive the VPN. It cannot block packets once disconnected.
+    var isNetworkHalted: Bool {
+        policy.killSwitchEngaged && (isProtected || vpnStatus == .reasserting)
+    }
+
     var isTransitioning: Bool {
-        vpnStatus == .connecting || vpnStatus == .disconnecting || vpnStatus == .reasserting
+        isUpdatingVPN || vpnStatus == .connecting || vpnStatus == .disconnecting || vpnStatus == .reasserting
     }
 
     var attackEvents: [SecurityEvent] {
@@ -79,14 +97,24 @@ final class CertGuardViewModel: ObservableObject {
         }
     }
 
-    func toggleProtection() async {
+    func toggleProtection(enable: Bool) async {
+        // Recheck the requested action after an alert or an on-demand reconnect.
+        guard !isTransitioning, enable != isProtected else { return }
+        isUpdatingVPN = true
+        defer { isUpdatingVPN = false }
         errorMessage = nil
-        if vpnStatus == .connected || vpnStatus == .connecting || vpnStatus == .reasserting {
+        if !enable {
             // Disable Connect On Demand first, otherwise the tunnel would immediately reconnect.
             if let mgr = manager, mgr.isOnDemandEnabled {
                 mgr.isOnDemandEnabled = false
-                try? await mgr.saveToPreferences()
-                try? await mgr.loadFromPreferences()
+                do {
+                    try await mgr.saveToPreferences()
+                    try await mgr.loadFromPreferences()
+                } catch {
+                    await loadVPNManager()
+                    self.errorMessage = error.localizedDescription
+                    return
+                }
             }
             manager?.connection.stopVPNTunnel()
             return
@@ -153,17 +181,27 @@ final class CertGuardViewModel: ObservableObject {
                 try await mgr.loadFromPreferences()
             }
 
-            try mgr.connection.startVPNTunnel()
+            if mgr.connection.status == .disconnected || mgr.connection.status == .invalid {
+                try mgr.connection.startVPNTunnel()
+            }
             self.vpnStatus = mgr.connection.status
         } catch {
             self.errorMessage = error.localizedDescription
         }
     }
 
-    func resetKillSwitch() {
-        policy.killSwitchEngaged = false
-        savePolicy()
-        sendTunnelCommand("reset_killswitch")
+    func resetKillSwitch(confirmedSignature: String) {
+        invalidateAudit()
+        let updated = CertGuardStore.shared.updatePolicy(fallback: policy) {
+            guard $0.haltNetworkSignature == confirmedSignature else { return }
+            $0.killSwitchEngaged = false
+            $0.haltNetworkSignature = ""
+        }
+        guard !updated.killSwitchEngaged else {
+            refreshFromStore()
+            return
+        }
+        sendTunnelCommand("reload_policy")
         CertGuardStore.shared.updateStatus { $0.killSwitchEngaged = false }
         #if os(iOS)
         ThreatActivityController.endAll()
@@ -173,65 +211,95 @@ final class CertGuardViewModel: ObservableObject {
 
     // MARK: - Active Network Audit
 
-    /// Runs once automatically shortly after launch so the user does not have to tap "Audit Now".
-    func runAutoAuditIfNeeded() async {
-        guard !hasRunAutoAudit else { return }
-        hasRunAutoAudit = true
-        await runNetworkAudit()
-    }
-
-    /// Fallback for when the tunnel extension could not start the Live Activity itself:
-    /// raise/update it whenever the app becomes active while a recent attack exists.
+    /// Reconciles the Live Activity with the actual live network state whenever the app
+    /// becomes active or launches. The extension cannot update a Live Activity created by
+    /// the app, so this must clear stale red states left over after a network switch.
     func syncThreatActivityIfNeeded() {
         #if os(iOS)
-        let recentAttack = events.first { $0.isAttack && Date().timeIntervalSince($0.timestamp) < 600 }
-        let halted = policy.killSwitchEngaged || runtimeStatus.killSwitchEngaged
-        if lastKnownHalted && !halted {
-            lastKnownHalted = false
-            lastRestoreAt = Date()
+        // Reload fresh state: the app may have been suspended while the extension handled
+        // the attack / network switch, so the in-memory arrays can be stale.
+        events = CertGuardStore.shared.loadEvents()
+        runtimeStatus = CertGuardStore.shared.loadStatus()
+        let storedPolicy = CertGuardStore.shared.loadPolicy()
+        policy.killSwitchEngaged = storedPolicy.killSwitchEngaged
+        let halted = isNetworkHalted
+        policy.haltNetworkSignature = storedPolicy.haltNetworkSignature
+
+        let now = Date()
+        let recentAttack = events.first { $0.isAttack && now.timeIntervalSince($0.timestamp) < 600 }
+        let freshAttack = events.first {
+            $0.isAttack && $0.action != .allowed && now.timeIntervalSince($0.timestamp) < 15
+        }
+
+        if halted {
+            pendingRestoreSince = nil
+            lastRestoreAt = nil
+            lastKnownHalted = true
+            if let latestAttack = events.first(where: { $0.isAttack }) ?? recentAttack {
+                ThreatActivityController.raise(
+                    for: latestAttack,
+                    blockedCount: runtimeStatus.blockedAttacks,
+                    networkHalted: true
+                )
+            }
+            return
+        }
+
+        if storedPolicy.killSwitchEngaged {
+            // A disconnected VPN cannot enforce the stored halt. Avoid claiming recovery.
+            if !isTransitioning { ThreatActivityController.endAll() }
+            return
+        }
+        let wasHalted = lastKnownHalted
+        lastKnownHalted = false
+        let recentlyRestored = lastRestoreAt.map { now.timeIntervalSince($0) < 15 } ?? false
+        if wasHalted || recentlyRestored {
+            if wasHalted { lastRestoreAt = now }
             ThreatActivityController.updateRestoredAndEnd(after: 3)
             return
         }
-        lastKnownHalted = halted
-        if let recentAttack {
-            // If the kill switch was just released by a network switch, don't overwrite the
-            // restored activity with the old red halted state.
-            if !halted, let lastRestoreAt, Date().timeIntervalSince(lastRestoreAt) < 15 {
-                return
-            }
+
+        if let freshAttack {
+            // A normal (non-halt) block detected moments ago: show the red card briefly.
             ThreatActivityController.raise(
-                for: recentAttack,
+                for: freshAttack,
                 blockedCount: runtimeStatus.blockedAttacks,
-                networkHalted: halted
+                networkHalted: false
             )
         } else {
-            Task { await ThreatActivityController.deduplicateAndUpdate() }
+            // Network is normal and there is no fresh attack: clear any stale red activity
+            // left over from an earlier session or an extension detection.
+            if recentAttack != nil {
+                lastRestoreAt = now
+            }
+            ThreatActivityController.updateRestoredAndEnd(after: 3)
         }
         #endif
     }
 
     func runNetworkAudit() async {
         guard !isAuditing else { return }
+        scheduledAudit?.cancel()
+        scheduledAudit = nil
+        let generation = auditGeneration
         isAuditing = true
-        defer { isAuditing = false }
-
-        let results = await performNetworkAudit()
+        let results = await performNetworkAudit(generation: generation)
+        guard generation == auditGeneration else { return }
+        isAuditing = false
         self.auditResults = results
         refreshFromStore()
 
-        if let threat = results.first(where: { !$0.analysis.isSafe && !$0.analysis.isInconclusive }) {
+        // Only the provider can bind an emergency halt to the physical network
+        // it probed. A late app command could otherwise halt the next network.
+        let threats = results.filter { !$0.analysis.isSafe && !$0.analysis.isInconclusive }
+        if let threat = threats.first(where: { $0.analysis.threatKind?.isCVE2026114015 == true }) ?? threats.first {
             let threatKind = threat.analysis.threatKind ?? .untrustedCertificate
-            let isCVE = threatKind.isCVE2026114015
-            if isCVE {
-                policy.killSwitchEngaged = true
-                savePolicy()
-                sendTunnelCommand("halt_network")
-                CertGuardStore.shared.updateStatus { $0.killSwitchEngaged = true }
-            }
+            let didHalt = threatKind.isCVE2026114015 && isNetworkHalted
 
-            // In-app/auto audit results are shown in the UI + Live Activity only;
-            // do not post a separate local notification for them.
-            #if os(iOS)
+            // Also post a local notification here: an audit can be the FIRST place an attack
+            // is detected (e.g. right after switching to a hostile Wi-Fi). The notification
+            // identifier is deterministic so a concurrent extension detection collapses into
+            // the same banner instead of being dropped as a duplicate.
             let event = SecurityEvent(
                 id: UUID(),
                 timestamp: Date(),
@@ -241,22 +309,26 @@ final class CertGuardViewModel: ObservableObject {
                 tlsVersion: threat.tlsVersion,
                 threatKind: threatKind,
                 severity: threat.analysis.severity,
-                action: isCVE ? .killSwitchTriggered : .alertedOnly,
+                action: didHalt ? .killSwitchTriggered : .alertedOnly,
                 summary: threat.analysis.summary,
                 detail: threat.analysis.detail,
                 certificates: threat.analysis.certificates
             )
+            if policy.notifyOnThreat {
+                ThreatNotification.post(event)
+            }
+            #if os(iOS)
             ThreatActivityController.raise(
                 for: event,
                 blockedCount: runtimeStatus.blockedAttacks,
-                networkHalted: isCVE || policy.killSwitchEngaged
+                networkHalted: isNetworkHalted
             )
             #endif
             refreshFromStore()
         }
     }
 
-    private func performNetworkAudit() async -> [NetworkAuditTargetResult] {
+    private func performNetworkAudit(generation: Int) async -> [NetworkAuditTargetResult] {
         if vpnStatus == .connected,
            let session = manager?.connection as? NETunnelProviderSession {
             let response = await sendProviderMessage(session, Data("audit".utf8))
@@ -282,7 +354,11 @@ final class CertGuardViewModel: ObservableObject {
                 }
             }
         }
-        return await NetworkAuditEngine.runAudit(policy: policy)
+        guard generation == auditGeneration else { return [] }
+        let results = await NetworkAuditEngine.runAudit(policy: policy, recordEvents: false)
+        guard generation == auditGeneration else { return [] }
+        NetworkAuditEngine.recordEvents(for: results)
+        return results
     }
 
     private func sendProviderMessage(_ session: NETunnelProviderSession, _ data: Data) async -> Data? {
@@ -300,7 +376,12 @@ final class CertGuardViewModel: ObservableObject {
     // MARK: - Policy & Events
 
     func savePolicy() {
-        CertGuardStore.shared.savePolicy(policy)
+        CertGuardStore.shared.updatePolicy { stored in
+            var preferences = policy
+            preferences.killSwitchEngaged = stored.killSwitchEngaged
+            preferences.haltNetworkSignature = stored.haltNetworkSignature
+            stored = preferences
+        }
         sendTunnelCommand("reload_policy")
     }
 
@@ -339,13 +420,21 @@ final class CertGuardViewModel: ObservableObject {
     func checkNotificationStatus() async {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         notificationGranted = settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional
+        timeSensitiveSetting = settings.timeSensitiveSetting
+        criticalAlertSetting = settings.criticalAlertSetting
+        soundEnabled = settings.soundSetting == .enabled
     }
 
-    func requestNotificationPermission() async {
+    func requestNotificationPermission(critical: Bool = false) async {
         let center = UNUserNotificationCenter.current()
-        if let granted = try? await center.requestAuthorization(options: [.alert, .sound, .badge]) {
-            notificationGranted = granted
+        var options: UNAuthorizationOptions = [.alert, .sound, .badge]
+        if critical && criticalAlertSetting == .disabled { options.insert(.criticalAlert) }
+        do {
+            _ = try await center.requestAuthorization(options: options)
+        } catch {
+            errorMessage = error.localizedDescription
         }
+        await checkNotificationStatus()
     }
 
     func sendTestNotification() async {
@@ -354,6 +443,8 @@ final class CertGuardViewModel: ObservableObject {
         content.title = CertGuardLocalization.string("notification.test.title", comment: "")
         content.body = CertGuardLocalization.string("notification.test.body", comment: "")
         content.sound = .default
+        content.interruptionLevel = timeSensitiveSetting == .enabled ? .timeSensitive : .active
+        content.relevanceScore = 1.0
         let req = UNNotificationRequest(identifier: "certguard-test-\(UUID().uuidString)", content: content, trigger: nil)
         try? await UNUserNotificationCenter.current().add(req)
     }
@@ -364,19 +455,64 @@ final class CertGuardViewModel: ObservableObject {
         runtimeStatus = CertGuardStore.shared.loadStatus()
         events = CertGuardStore.shared.loadEvents()
         let storedPolicy = CertGuardStore.shared.loadPolicy()
-        let engaged = storedPolicy.killSwitchEngaged || runtimeStatus.killSwitchEngaged
-        if engaged != policy.killSwitchEngaged {
-            policy.killSwitchEngaged = engaged
+        if storedPolicy.killSwitchEngaged != policy.killSwitchEngaged {
+            policy.killSwitchEngaged = storedPolicy.killSwitchEngaged
+        }
+        let engaged = isNetworkHalted
+        if policy.haltNetworkSignature != storedPolicy.haltNetworkSignature {
+            policy.haltNetworkSignature = storedPolicy.haltNetworkSignature
+        }
+        // A transport handover can briefly disconnect the VPN without clearing its halt.
+        if !engaged && storedPolicy.killSwitchEngaged {
+            pendingRestoreSince = nil
+            return
         }
         if lastKnownHalted && !engaged {
+            // Debounce: the extension can briefly clear the halt while a network switch and a
+            // fresh detection race each other. Only treat the halt as truly restored if it
+            // stays released across consecutive polls; otherwise a brand-new threat set
+            // would be torn down by the restored animation.
+            if pendingRestoreSince == nil {
+                pendingRestoreSince = Date()
+                return
+            }
+            if let since = pendingRestoreSince, Date().timeIntervalSince(since) < 3 {
+                return
+            }
+            pendingRestoreSince = nil
+            lastKnownHalted = false
             // Kill switch was released (network switch): update the Live Activity to the
             // restored state, then dismiss it after a few seconds.
             lastRestoreAt = Date()
             #if os(iOS)
             ThreatActivityController.updateRestoredAndEnd(after: 3)
             #endif
+            return
         }
+        pendingRestoreSince = nil
         lastKnownHalted = engaged
+
+        #if os(iOS)
+        // While the app is active, raise/update the Live Activity from the main app process.
+        // The tunnel extension cannot do it at all: ActivityKit rejects extension processes
+        // ("App does not exist: fun.suse.CertGuard.PacketTunnel").
+        let justRestored = lastRestoreAt.map { Date().timeIntervalSince($0) < 15 } ?? false
+        if engaged || !justRestored,
+           let fresh = events.first(where: {
+               $0.isAttack && $0.action != .allowed && Date().timeIntervalSince($0.timestamp) < 15
+           }) {
+            let haltedForActivity = engaged
+            if lastRaisedEventID != fresh.id || (haltedForActivity && !lastRaisedAsHalted) {
+                lastRaisedEventID = fresh.id
+                lastRaisedAsHalted = haltedForActivity
+                ThreatActivityController.raise(
+                    for: fresh,
+                    blockedCount: runtimeStatus.blockedAttacks,
+                    networkHalted: haltedForActivity
+                )
+            }
+        }
+        #endif
     }
 
     private func sendTunnelCommand(_ command: String) {
@@ -393,10 +529,15 @@ final class CertGuardViewModel: ObservableObject {
         ) { [weak self] notification in
             guard let self, let conn = notification.object as? NEVPNConnection else { return }
             Task { @MainActor in
+                guard self.manager?.connection === conn else { return }
                 self.vpnStatus = conn.status
+                if conn.status == .disconnected || conn.status == .connected {
+                    self.syncThreatActivityIfNeeded()
+                }
                 self.refreshFromStore()
+                self.invalidateAudit()
                 if conn.status == .connected {
-                    await self.runNetworkAudit()
+                    self.scheduleAudit()
                 }
             }
         }
@@ -419,47 +560,42 @@ final class CertGuardViewModel: ObservableObject {
         }
     }
 
-    /// Detects Wi-Fi / cellular changes and re-audits immediately so a newly joined hostile
-    /// network is inspected without waiting for the next periodic audit.
+    private func invalidateAudit() {
+        auditGeneration &+= 1
+        scheduledAudit?.cancel()
+        scheduledAudit = nil
+        isAuditing = false
+        auditResults = []
+    }
+
+    private func scheduleAudit() {
+        scheduledAudit?.cancel()
+        scheduledAudit = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled, let self else { return }
+            self.scheduledAudit = nil
+            await self.runNetworkAudit()
+        }
+    }
+
     private func startPathMonitor() {
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] path in
-            let interfaces = path.availableInterfaces
-                .map { "\($0.name):\(Self.interfaceTypeName($0.type))" }
-                .sorted()
-                .joined(separator: ",")
-            let status: String
-            switch path.status {
-            case .satisfied: status = "satisfied"
-            case .unsatisfied: status = "unsatisfied"
-            case .requiresConnection: status = "requiresConnection"
-            @unknown default: status = "unknown"
-            }
-            let signature = "\(status)|\(interfaces)"
-
             Task { @MainActor in
                 guard let self else { return }
-                let isFirst = self.lastPathSignature.isEmpty
-                guard self.lastPathSignature != signature else { return }
-                self.lastPathSignature = signature
-                if !isFirst {
-                    self.hasRunAutoAudit = false
-                    await self.runAutoAuditIfNeeded()
+                // Different Wi-Fi networks can have identical interface names.
+                // Invalidate immediately, then coalesce the handover callbacks.
+                guard self.hasReceivedPath else {
+                    self.hasReceivedPath = true
+                    return
+                }
+                self.invalidateAudit()
+                if path.status == .satisfied {
+                    self.scheduleAudit()
                 }
             }
         }
         monitor.start(queue: pathMonitorQueue)
         pathMonitor = monitor
-    }
-
-    private nonisolated static func interfaceTypeName(_ type: Network.NWInterface.InterfaceType) -> String {
-        switch type {
-        case .wifi: return "wifi"
-        case .cellular: return "cellular"
-        case .wiredEthernet: return "wired"
-        case .loopback: return "loopback"
-        case .other: return "other"
-        @unknown default: return "unknown"
-        }
     }
 }
