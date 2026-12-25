@@ -47,7 +47,7 @@ final class HostVerifier {
         self.engineQueue = engineQueue
         workers.name = "fun.suse.certguard.verify"
         workers.qualityOfService = .userInitiated
-        workers.maxConcurrentOperationCount = 4
+        workers.maxConcurrentOperationCount = 16
     }
 
     func networkChanged() {
@@ -65,6 +65,12 @@ final class HostVerifier {
         for callback in old.values.joined() {
             callback(VerificationOutcome(blocked: true, reason: "invalidated", remoteIP: nil))
         }
+    }
+
+    func recordPassiveOutcome(host: String, port: UInt16, connectIP: String, outcome: VerificationOutcome) {
+        guard !host.isEmpty, !outcome.blocked, !outcome.isInconclusive else { return }
+        let key = "\(host.lowercased()):\(port):\(connectIP.lowercased())"
+        cache[key] = CacheEntry(expires: Date().addingTimeInterval(300), outcome: outcome)
     }
 
     func verify(
@@ -102,7 +108,7 @@ final class HostVerifier {
                     host: host, port: port, remoteIP: probe.remoteIP,
                     tlsVersion: probe.tlsVersion, analysis: analysis, policy: policy
                 )
-                let ttl: TimeInterval = analysis.isInconclusive ? 5 : (analysis.isSafe ? 300 : 60)
+                let ttl: TimeInterval = analysis.isInconclusive ? 30 : (analysis.isSafe ? 300 : 60)
                 self.cache[key] = CacheEntry(expires: Date().addingTimeInterval(ttl), outcome: outcome)
                 for callback in callbacks { callback(outcome) }
             }
@@ -135,7 +141,9 @@ final class HostVerifier {
         }
 
         if analysis.isInconclusive {
-            let blocked = policy.blockOnThreat
+            // Fail open on inconclusive probes (e.g. WeChat mmtls, custom game protocols, mTLS, HRR)
+            // unless the network is already halted by a confirmed attack.
+            let blocked = policy.killSwitchEngaged
             return VerificationOutcome(
                 blocked: blocked,
                 reason: blocked ? ThreatKind.inspectionFailed.rawValue : nil,

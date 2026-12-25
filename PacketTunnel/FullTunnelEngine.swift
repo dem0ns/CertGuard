@@ -3,6 +3,7 @@ import Network
 import NetworkExtension
 import UserNotifications
 import Darwin
+import dnssd
 import os.log
 
 // MARK: - Protocol Constants & Helpers
@@ -12,12 +13,6 @@ private let kTCPSyn: UInt8 = 0x02
 private let kTCPRst: UInt8 = 0x04
 private let kTCPPsh: UInt8 = 0x08
 private let kTCPAck: UInt8 = 0x10
-
-// Reserve this portion of the tunnel subnet for successive resolver identities.
-// Continue serving the old address while iOS applies new network settings.
-private func isVirtualDNS(_ addr: [UInt8]) -> Bool {
-    addr.count == 4 && addr.starts(with: [198, 18, 0]) && (53...253).contains(addr[3])
-}
 
 private let kOurMSS: UInt16 = 1360
 
@@ -151,9 +146,10 @@ private final class TCPFlow {
     var upstreamEOF = false
 
     var outboundFD: Int32 = -1
+    var synAckSent = false
+    var connectStartedAt: Date?
     var outboundConnecting = false
     var outboundConnected = false
-    var dnsRequests = [UInt16: DNSQuery]()
     var outboundConnectStarted = false
     var outboundConnectFailed = false
     var connectSource: DispatchSourceWrite?
@@ -211,20 +207,50 @@ private final class UDPFlow {
     }
 }
 
-private final class DNSQuery {
-    let payload: Data
-    var cancel: (() -> Void)?
-    init(_ payload: Data) { self.payload = payload }
+private final class SystemDNSQuery {
+    weak var engine: FullTunnelEngine?
+    let family: UInt8
+    let srcAddr: [UInt8]
+    let srcPort: UInt16
+    let dstAddr: [UInt8]
+    let dstPort: UInt16
+    let queryData: Data
+    let qtype: UInt16
+    var sdRef: DNSServiceRef?
+    var answers: [DNSMessage.AnswerRecord] = []
+    var timeoutWork: DispatchWorkItem?
+    var finished = false
+
+    init(
+        engine: FullTunnelEngine,
+        family: UInt8,
+        srcAddr: [UInt8],
+        srcPort: UInt16,
+        dstAddr: [UInt8],
+        dstPort: UInt16,
+        queryData: Data,
+        qtype: UInt16
+    ) {
+        self.engine = engine
+        self.family = family
+        self.srcAddr = srcAddr
+        self.srcPort = srcPort
+        self.dstAddr = dstAddr
+        self.dstPort = dstPort
+        self.queryData = queryData
+        self.qtype = qtype
+    }
 }
 
 // MARK: - Full Tunnel Engine (Userspace TCP/UDP Transparent Proxy)
 
 /// Routes every IP packet on the device through the tunnel and forwards it in userspace:
-/// - UDP is NAT-relayed (QUIC/443 is dropped to force HTTPS fallback onto TCP).
+/// - UDP is NAT-relayed (QUIC/443 is rejected with ICMP Port Unreachable to fall back to TCP).
+/// - System DNS uses the active network's native resolver; UDP DNS reply TTLs (including
+///   negative SOA TTLs) are rewritten to zero so cached answers never cross networks.
 /// - TCP is terminated locally (minimal userspace TCP proxy), inspected after parsing the TLS
 ///   ClientHello SNI, verified with a raw TLS probe against the exact destination IP, and only
 ///   then bridged to an outbound socket.
-/// - Virtual DNS uses authenticated HTTPS upstreams scoped to this network.
 /// Mutable engine state is confined to `queue`; asynchronous probes deliver their
 /// immutable snapshots back to that queue before touching any engine state.
 final class FullTunnelEngine: @unchecked Sendable {
@@ -237,9 +263,13 @@ final class FullTunnelEngine: @unchecked Sendable {
     private var timer: DispatchSourceTimer?
     private var pathMonitor: NWPathMonitor?
     private let pathMonitorQueue = DispatchQueue(label: "fun.suse.certguard.tunnel.path", qos: .utility)
+    private let onNetworkChanged: (() -> Void)?
     private var lastPathSignature = ""
     private var primaryTransport = ""
+    private var preferredInterfaceName = ""
+    private var activeInterfaceIndex: UInt32 = 0
     private var lastNetworkSignature = ""
+    private var hasPhysicalIPv6 = false
     private var pendingRecoveryNotification = false
     private var networkEpoch: UInt64 = 0
     private var pathSatisfied = false
@@ -249,20 +279,17 @@ final class FullTunnelEngine: @unchecked Sendable {
 
     private var tcpFlows: [FlowKey: TCPFlow] = [:]
     private var udpFlows: [FlowKey: UDPFlow] = [:]
-    private var resolver: SecureResolver?
-    private var dnsQueries: [String: DNSQuery] = [:]
+    private var dnsQueries: [ObjectIdentifier: SystemDNSQuery] = [:]
 
     private let maxTCPFlows = 1500
     private let maxUDPFlows = 800
+    private let maxDNSQueries = 256
     private let clientTCPIdleTimeout: TimeInterval = 180
     private let clientUDPIdleTimeout: TimeInterval = 60
 
-    private let refreshResolver: () -> Void
-    private var hasSeenNetwork = false
-
-    init(packetFlow: NEPacketTunnelFlow, refreshResolver: @escaping () -> Void) {
-        self.refreshResolver = refreshResolver
+    init(packetFlow: NEPacketTunnelFlow, onNetworkChanged: (() -> Void)? = nil) {
         self.packetFlow = packetFlow
+        self.onNetworkChanged = onNetworkChanged
     }
 
     // MARK: Lifecycle
@@ -280,6 +307,9 @@ final class FullTunnelEngine: @unchecked Sendable {
             self.policy = CertGuardStore.shared.loadPolicy()
             self.verifier.isCurrentNetwork = { [weak self] in self?.isCurrentNetwork ?? false }
             self.startPathMonitorOnQueue()
+            let initial = self.currentNetworkState()
+            self.hasPhysicalIPv6 = initial.hasIPv6
+            self.activeInterfaceIndex = initial.interfaceIndex
 
             let timer = DispatchSource.makeTimerSource(queue: self.queue)
             timer.schedule(deadline: .now() + .milliseconds(200), repeating: .milliseconds(200))
@@ -301,13 +331,13 @@ final class FullTunnelEngine: @unchecked Sendable {
             self.pathMonitor?.cancel()
             self.pathMonitor = nil
 
+            self.cancelAllDNSQueries()
             for flow in Array(self.tcpFlows.values) {
                 self.closeTCPFlow(flow, sendRST: false)
             }
             for flow in Array(self.udpFlows.values) {
                 self.closeUDPFlow(flow)
             }
-            self.resetDNS()
             self.tcpFlows.removeAll()
             self.udpFlows.removeAll()
             completion()
@@ -318,9 +348,6 @@ final class FullTunnelEngine: @unchecked Sendable {
         queue.async { [weak self] in
             guard let self else { return }
             let loaded = CertGuardStore.shared.loadPolicy()
-            if self.policy.killSwitchEngaged && !loaded.killSwitchEngaged {
-                self.refreshResolver()
-            }
             self.policy = loaded
             self.verifier.clearCache()
             if loaded.killSwitchEngaged {
@@ -381,11 +408,15 @@ final class FullTunnelEngine: @unchecked Sendable {
             guard let self else { return }
             let signature = Self.pathSignature(path)
             let transportKind = Self.primaryTransportKind(path)
+            let ifaceName = path.availableInterfaces.first(where: {
+                $0.type == .wifi || $0.type == .wiredEthernet || $0.type == .cellular
+            })?.name ?? ""
             self.queue.async {
                 guard self.running else { return }
                 let changed = self.primaryTransport != transportKind || self.lastPathSignature != signature
                 self.lastPathSignature = signature
                 self.primaryTransport = transportKind
+                self.preferredInterfaceName = ifaceName
                 self.pathSatisfied = path.status == .satisfied
                 self.handleNetworkChange(pathChanged: changed)
             }
@@ -413,29 +444,23 @@ final class FullTunnelEngine: @unchecked Sendable {
     }
 
     private func handleNetworkChange(pathChanged: Bool = false) {
-        let signature = pathSatisfied ? currentNetworkSignature() : ""
-        let changed = signature != lastNetworkSignature
+        let state = pathSatisfied ? currentNetworkState() : (signature: "", hasIPv6: false, interfaceIndex: UInt32(0))
+        let signature = state.signature
+        let changed = signature != lastNetworkSignature || state.hasIPv6 != hasPhysicalIPv6 || state.interfaceIndex != activeInterfaceIndex
         guard changed || pathChanged else { return }
         lastNetworkSignature = signature
+        hasPhysicalIPv6 = state.hasIPv6
+        activeInterfaceIndex = state.interfaceIndex
         networkEpoch &+= 1
         switchProbe?.cancel()
         verifier.networkChanged()
+        cancelAllDNSQueries()
         terminateAllFlows(excludingAllowlisted: false)
-        guard !signature.isEmpty else { return }
-        let wasHalted = policy.killSwitchEngaged
-        reconcileHalt()
-        let shouldRefresh = hasSeenNetwork || (wasHalted && !policy.killSwitchEngaged)
-        hasSeenNetwork = true
-        // Invalidate stale flows synchronously, but don't repeatedly reapply
-        // routes for the brief cellular path and subsequent DHCP/IPv6 updates.
-        if shouldRefresh {
-            let epoch = networkEpoch
-            queue.asyncAfter(deadline: .now() + .milliseconds(650)) { [weak self] in
-                guard let self, self.networkEpoch == epoch, self.isCurrentNetwork,
-                      !self.policy.killSwitchEngaged else { return }
-                self.refreshResolver()
-            }
+        if changed && !signature.isEmpty {
+            onNetworkChanged?()
         }
+        guard !signature.isEmpty else { return }
+        reconcileHalt()
         probeAppleOnNetworkSwitch()
     }
 
@@ -548,10 +573,16 @@ final class FullTunnelEngine: @unchecked Sendable {
     /// Snapshot of active physical interface addresses, used to detect Wi-Fi switches even
     /// when NWPathMonitor reports the same interface type/name.
     private func currentNetworkSignature() -> String {
+        currentNetworkState().signature
+    }
+
+    private func currentNetworkState() -> (signature: String, hasIPv6: Bool, interfaceIndex: UInt32) {
         var ifaddr: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return "" }
+        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return ("", false, 0) }
         defer { freeifaddrs(first) }
         var parts = Set<String>()
+        var uplinkNames = Set<String>()
+        var hasGlobalIPv6 = false
         var ptr: UnsafeMutablePointer<ifaddrs>? = first
         while let current = ptr {
             let flags = current.pointee.ifa_flags
@@ -577,12 +608,17 @@ final class FullTunnelEngine: @unchecked Sendable {
                         if family == AF_INET {
                             if !ip.hasPrefix("169.254.") && ip != "0.0.0.0" {
                                 parts.insert("\(name)|4|\(ip)")
+                                uplinkNames.insert(name)
                             }
                         } else {
                             // Read the binary /64; textual "::" compression skips zero groups.
+                            // Count only global unicast IPv6 (2000::/3) as internet-routable so
+                            // local-only ULA (fc00::/7) never triggers unreachable AAAA fallbacks.
                             var address = UnsafeRawPointer(addr).assumingMemoryBound(to: sockaddr_in6.self).pointee.sin6_addr
                             let bytes = withUnsafeBytes(of: &address) { Array($0.prefix(8)) }
-                            if !(bytes[0] == 0xfe && bytes[1] & 0xc0 == 0x80), bytes.contains(where: { $0 != 0 }) {
+                            if (bytes[0] & 0xE0) == 0x20 {
+                                hasGlobalIPv6 = true
+                                uplinkNames.insert(name)
                                 let prefix = stride(from: 0, to: 8, by: 2).map {
                                     String(Int(bytes[$0]) * 256 + Int(bytes[$0 + 1]), radix: 16)
                                 }.joined(separator: ":")
@@ -594,7 +630,20 @@ final class FullTunnelEngine: @unchecked Sendable {
             }
             ptr = current.pointee.ifa_next
         }
-        return parts.sorted().joined(separator: ",")
+        var ifaceIndex: UInt32 = 0
+        if !preferredInterfaceName.isEmpty && uplinkNames.contains(preferredInterfaceName) {
+            ifaceIndex = if_nametoindex(preferredInterfaceName)
+        }
+        if ifaceIndex == 0 {
+            for name in uplinkNames.sorted() {
+                let idx = if_nametoindex(name)
+                if idx != 0 {
+                    ifaceIndex = idx
+                    break
+                }
+            }
+        }
+        return (parts.sorted().joined(separator: ","), hasGlobalIPv6, ifaceIndex)
     }
 
     private static func primaryTransportKind(_ path: Network.NWPath) -> String {
@@ -653,7 +702,7 @@ final class FullTunnelEngine: @unchecked Sendable {
                 rejectPacketFast(family: 4, proto: proto, srcAddr: srcAddr, dstAddr: dstAddr, payload: payload, raw: bytes, headerLen: ihl)
                 return
             }
-            dispatchTransport(family: 4, proto: proto, srcAddr: srcAddr, dstAddr: dstAddr, payload: payload)
+            dispatchTransport(family: 4, proto: proto, srcAddr: srcAddr, dstAddr: dstAddr, payload: payload, raw: bytes, headerLen: ihl)
         } else {
             guard bytes.count >= 40 else { return }
             let payloadLength = Int(readBE16(bytes, 4))
@@ -667,21 +716,8 @@ final class FullTunnelEngine: @unchecked Sendable {
                 rejectPacketFast(family: 6, proto: nextHeader, srcAddr: srcAddr, dstAddr: dstAddr, payload: payload, raw: bytes, headerLen: 40)
                 return
             }
-            dispatchTransport(family: 6, proto: nextHeader, srcAddr: srcAddr, dstAddr: dstAddr, payload: payload)
+            dispatchTransport(family: 6, proto: nextHeader, srcAddr: srcAddr, dstAddr: dstAddr, payload: payload, raw: bytes, headerLen: 40)
         }
-    }
-
-    private func sendDNSFailure(server: [UInt8], family: UInt8, srcAddr: [UInt8], srcPort: UInt16, query: Data) {
-        guard let resp = DNSMessage.replyHeader(for: query) else { return }
-        let packet = buildUDPPacket(
-            family: family,
-            srcAddr: server,
-            srcPort: 53,
-            dstAddr: srcAddr,
-            dstPort: srcPort,
-            payload: resp
-        )
-        writePacket(packet, family: family)
     }
 
     /// Kill switch fail-fast: instead of silently dropping packets (which makes apps spin
@@ -729,11 +765,33 @@ final class FullTunnelEngine: @unchecked Sendable {
         }
     }
 
-    private func dispatchTransport(family: UInt8, proto: UInt8, srcAddr: [UInt8], dstAddr: [UInt8], payload: Data) {
+    private func sendICMPUnreachable(family: UInt8, code: UInt8, srcAddr: [UInt8], dstAddr: [UInt8], raw: [UInt8], headerLen: Int) {
+        let quoteLen = min(raw.count, headerLen + 8)
+        let quote = Data(raw.prefix(quoteLen))
+        if family == 4 {
+            var icmp = Data([3, code, 0, 0, 0, 0, 0, 0])
+            icmp.append(quote)
+            let sum = onesComplementChecksum([icmp])
+            icmp[2] = UInt8(sum >> 8)
+            icmp[3] = UInt8(sum & 0xFF)
+            let packet = buildIPPacket(family: 4, srcAddr: dstAddr, dstAddr: srcAddr, proto: 1, payload: icmp)
+            writePacket(packet, family: 4)
+        } else {
+            var icmp6 = Data([1, code, 0, 0, 0, 0, 0, 0])
+            icmp6.append(quote)
+            let sum = transportChecksum(family: 6, srcAddr: dstAddr, dstAddr: srcAddr, proto: 58, segment: icmp6)
+            icmp6[2] = UInt8(sum >> 8)
+            icmp6[3] = UInt8(sum & 0xFF)
+            let packet = buildIPPacket(family: 6, srcAddr: dstAddr, dstAddr: srcAddr, proto: 58, payload: icmp6)
+            writePacket(packet, family: 6)
+        }
+    }
+
+    private func dispatchTransport(family: UInt8, proto: UInt8, srcAddr: [UInt8], dstAddr: [UInt8], payload: Data, raw: [UInt8], headerLen: Int) {
         if proto == 6 {
             handleTCP(family: family, srcAddr: srcAddr, dstAddr: dstAddr, segment: payload)
         } else if proto == 17 {
-            handleUDP(family: family, srcAddr: srcAddr, dstAddr: dstAddr, datagram: payload)
+            handleUDP(family: family, srcAddr: srcAddr, dstAddr: dstAddr, datagram: payload, raw: raw, headerLen: headerLen)
         }
     }
 
@@ -756,8 +814,17 @@ final class FullTunnelEngine: @unchecked Sendable {
 
         // SYN (new connection)
         if (flags & kTCPSyn) != 0 && (flags & kTCPAck) == 0 {
+            if isVirtualDNS(family: family, addr: dstAddr) {
+                sendRawRST(family: family, srcAddr: dstAddr, srcPort: dstPort, dstAddr: srcAddr, dstPort: srcPort, seq: 0, ack: seq &+ 1)
+                return
+            }
+            if family == 6 && !hasPhysicalIPv6 {
+                // Fail fast on IPv4-only networks so Happy Eyeballs immediately uses IPv4.
+                sendRawRST(family: 6, srcAddr: dstAddr, srcPort: dstPort, dstAddr: srcAddr, dstPort: srcPort, seq: 0, ack: seq &+ 1)
+                return
+            }
             if let existing = tcpFlows[key] {
-                if !existing.closed {
+                if !existing.closed, existing.synAckSent {
                     sendTCP(
                         existing,
                         seq: existing.serverISN,
@@ -798,18 +865,12 @@ final class FullTunnelEngine: @unchecked Sendable {
             }
             tcpFlows[key] = flow
 
-            sendTCP(
-                flow,
-                seq: flow.serverISN,
-                ack: flow.clientNextSeq,
-                flags: kTCPSyn | kTCPAck,
-                payload: Data(),
-                mssOption: kOurMSS
-            )
-            if isPlainDNSPort(flow) {
-                flow.inspectionState = .allowed
-            } else if !policy.killSwitchEngaged {
+            if !policy.killSwitchEngaged {
+                // Defer SYN-ACK until outbound TCP connect succeeds so iOS Happy Eyeballs
+                // can immediately fall back when an IP is unreachable.
                 startOutboundConnection(flow)
+            } else {
+                blockFlow(flow, reason: "kill-switch")
             }
             return
         }
@@ -910,10 +971,15 @@ final class FullTunnelEngine: @unchecked Sendable {
         }
 
         if seqLess(flow.clientNextSeq, segSeq) {
-            var existing = flow.ooo[segSeq] ?? TCPFlow.OOOSegment(data: Data(), fin: false)
-            existing.data.append(data)
-            existing.fin = existing.fin || fin
-            flow.ooo[segSeq] = existing
+            if var existing = flow.ooo[segSeq] {
+                if data.count > existing.data.count {
+                    existing.data = data
+                }
+                existing.fin = existing.fin || fin
+                flow.ooo[segSeq] = existing
+            } else {
+                flow.ooo[segSeq] = TCPFlow.OOOSegment(data: data, fin: fin)
+            }
             sendPureACK(flow)
             return
         }
@@ -935,10 +1001,6 @@ final class FullTunnelEngine: @unchecked Sendable {
             if flow.clientFinReceived { return }
             flow.clientNextSeq = flow.clientNextSeq &+ 1
             flow.clientFinReceived = true
-            if isPlainDNSPort(flow), flow.dnsRequests.isEmpty {
-                flow.upstreamEOF = true
-                flushPendingRead(flow)
-            }
             if flow.inspectionState == .allowed, flow.outboundConnected, flow.outboundFD >= 0 {
                 Darwin.shutdown(flow.outboundFD, SHUT_WR)
             }
@@ -946,8 +1008,10 @@ final class FullTunnelEngine: @unchecked Sendable {
     }
 
     private func feedClientData(_ flow: TCPFlow, _ data: Data) {
-        if isPlainDNSPort(flow) {
-            receiveTCPDNS(flow, data)
+        if flow.dstPort == 53, flow.inspectionState == .awaitingData {
+            allowFlow(flow)
+            flow.pendingWrite.append(data)
+            flushOutbound(flow)
             return
         }
         switch flow.inspectionState {
@@ -989,9 +1053,20 @@ final class FullTunnelEngine: @unchecked Sendable {
         }
 
         let record = Data(buffer.prefix(5 + recordLength))
+        // Non-ClientHello handshake records (e.g. custom binary/mmtls framing): pass through unless halted.
+        guard record.count >= 6, record[5] == 0x01 else {
+            if policy.killSwitchEngaged {
+                blockFlow(flow, reason: "kill-switch")
+            } else {
+                allowFlow(flow)
+            }
+            return
+        }
+
+        // Direct-IP HTTPS / HTTPDNS or SNI-less TLS cannot be probed by hostname; pass through on normal networks.
         guard let host = TLSHandshakeInspector.extractSNI(fromClientHello: record), !host.isEmpty else {
-            if policy.killSwitchEngaged || policy.blockOnThreat {
-                blockFlow(flow, reason: ThreatKind.inspectionFailed.rawValue)
+            if policy.killSwitchEngaged {
+                blockFlow(flow, reason: "kill-switch")
             } else {
                 allowFlow(flow)
             }
@@ -1004,7 +1079,7 @@ final class FullTunnelEngine: @unchecked Sendable {
             blockFlow(flow, reason: "kill-switch")
             return
         }
-        if policy.isAllowlisted(host: host) || isLocalHostName(host) || isPlainDNSPort(flow) {
+        if policy.isAllowlisted(host: host) || isLocalHostName(host) {
             allowFlow(flow)
             return
         }
@@ -1086,7 +1161,7 @@ final class FullTunnelEngine: @unchecked Sendable {
         guard !flow.closed else { return }
         if policy.killSwitchEngaged {
             let host = flow.sniHost ?? ""
-            if !( !host.isEmpty && policy.isAllowlisted(host: host)) && !isPlainDNSPort(flow) {
+            if !(!host.isEmpty && policy.isAllowlisted(host: host)) && flow.dstPort != 53 {
                 blockFlow(flow, reason: "kill-switch")
                 return
             }
@@ -1222,6 +1297,9 @@ final class FullTunnelEngine: @unchecked Sendable {
         if outcome.blocked {
             blockFlow(flow, reason: outcome.reason ?? "blocked")
         } else {
+            if !outcome.isInconclusive {
+                verifier.recordPassiveOutcome(host: host, port: flow.dstPort, connectIP: remoteIP, outcome: outcome)
+            }
             allowFlow(flow)
             if !outcome.isInconclusive {
                 notifyNetworkRestoredIfNeeded()
@@ -1246,20 +1324,17 @@ final class FullTunnelEngine: @unchecked Sendable {
         return lower == "localhost" || lower.hasSuffix(".local")
     }
 
-    private func isPlainDNSPort(_ flow: TCPFlow) -> Bool {
-        flow.family == 4 && flow.dstPort == 53 && isVirtualDNS(flow.dstAddr)
-    }
-
     // MARK: Outbound TCP Socket
 
     private func startOutboundConnection(_ flow: TCPFlow) {
         guard !flow.outboundConnectStarted, !flow.closed, flow.outboundFD < 0 else { return }
         flow.outboundConnectStarted = true
+        flow.connectStartedAt = Date()
 
         let (targetAddr, targetPort) = (flow.dstAddr, flow.dstPort)
         let fd = Darwin.socket(flow.family == 6 ? AF_INET6 : AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else {
-            flow.outboundConnectFailed = true
+            outboundDidFail(flow)
             return
         }
 
@@ -1303,12 +1378,24 @@ final class FullTunnelEngine: @unchecked Sendable {
         }
 
         Darwin.close(fd)
-        flow.outboundConnectFailed = true
+        outboundDidFail(flow)
     }
 
     private func outboundDidConnect(_ flow: TCPFlow) {
         guard !flow.closed else { return }
         flow.outboundConnected = true
+        flow.connectStartedAt = nil
+        if !flow.synAckSent {
+            flow.synAckSent = true
+            sendTCP(
+                flow,
+                seq: flow.serverISN,
+                ack: flow.clientNextSeq,
+                flags: kTCPSyn | kTCPAck,
+                payload: Data(),
+                mssOption: kOurMSS
+            )
+        }
         let fd = flow.outboundFD
 
         let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
@@ -1328,7 +1415,20 @@ final class FullTunnelEngine: @unchecked Sendable {
     private func outboundDidFail(_ flow: TCPFlow) {
         guard !flow.closed else { return }
         flow.outboundConnectFailed = true
-        // Fail the connection toward the client.
+        flow.connectStartedAt = nil
+        if !flow.synAckSent {
+            sendRawRST(
+                family: flow.family,
+                srcAddr: flow.dstAddr,
+                srcPort: flow.dstPort,
+                dstAddr: flow.srcAddr,
+                dstPort: flow.srcPort,
+                seq: 0,
+                ack: flow.clientNextSeq
+            )
+            closeTCPFlow(flow, sendRST: false)
+            return
+        }
         blockFlow(flow, reason: "upstream-failed")
     }
 
@@ -1399,7 +1499,7 @@ final class FullTunnelEngine: @unchecked Sendable {
                     if flow.closed { break }
                 }
                 flushPendingRead(flow)
-                if flow.pendingRead.count >= 1024 * 1024, let source = flow.readSource, !flow.readSourceSuspended {
+                if flow.pendingRead.count >= 192 * 1024, let source = flow.readSource, !flow.readSourceSuspended {
                     source.suspend()
                     flow.readSourceSuspended = true
                     break
@@ -1442,7 +1542,7 @@ final class FullTunnelEngine: @unchecked Sendable {
             sendDataSegment(flow, flags: kTCPFin | kTCPAck, payload: Data())
         }
 
-        if flow.readSourceSuspended, flow.pendingRead.count < 256 * 1024, let source = flow.readSource {
+        if flow.readSourceSuspended, flow.pendingRead.count < 64 * 1024, let source = flow.readSource {
             source.resume()
             flow.readSourceSuspended = false
         }
@@ -1475,8 +1575,6 @@ final class FullTunnelEngine: @unchecked Sendable {
     private func closeTCPFlow(_ flow: TCPFlow, sendRST: Bool) {
         guard !flow.closed else { return }
         flow.closed = true
-        for request in flow.dnsRequests.values { request.cancel?() }
-        flow.dnsRequests.removeAll()
         if tcpFlows[flow.key] === flow {
             tcpFlows.removeValue(forKey: flow.key)
         }
@@ -1504,7 +1602,7 @@ final class FullTunnelEngine: @unchecked Sendable {
 
     // MARK: UDP & DNS
 
-    private func handleUDP(family: UInt8, srcAddr: [UInt8], dstAddr: [UInt8], datagram: Data) {
+    private func handleUDP(family: UInt8, srcAddr: [UInt8], dstAddr: [UInt8], datagram: Data, raw: [UInt8], headerLen: Int) {
         let bytes = [UInt8](datagram)
         guard bytes.count >= 8 else { return }
         let srcPort = readBE16(bytes, 0)
@@ -1514,16 +1612,44 @@ final class FullTunnelEngine: @unchecked Sendable {
         guard end >= 8 else { return }
         let payload = Data(bytes[8..<end])
 
-        // Drop QUIC so clients fall back to TCP TLS (which we can inspect end-to-end).
-        if dstPort == 443 { return }
+        // Reject QUIC immediately with ICMP Port Unreachable so clients fall back to TCP TLS
+        // without waiting several seconds for QUIC timeouts.
+        if dstPort == 443 {
+            sendICMPUnreachable(family: family, code: family == 6 ? 4 : 3, srcAddr: srcAddr, dstAddr: dstAddr, raw: raw, headerLen: headerLen)
+            return
+        }
 
         // Ignore multicast / broadcast.
         if family == 4, let first = dstAddr.first, first >= 224 { return }
         if family == 6, dstAddr.first == 0xFF { return }
 
-        // Virtual DNS resolver
-        if family == 4, dstPort == 53, isVirtualDNS(dstAddr) {
-            startDNSQuery(server: dstAddr, family: family, srcAddr: srcAddr, srcPort: srcPort, payload: payload)
+        // Route virtual tunnel DNS queries through physical-interface-scoped system DNS
+        // (DNSServiceQueryRecord) so they use the active network's native resolver without
+        // looping back into utun.
+        if dstPort == 53 && isVirtualDNS(family: family, addr: dstAddr) {
+            startSystemDNSQuery(family: family, srcAddr: srcAddr, srcPort: srcPort, dstAddr: dstAddr, dstPort: dstPort, payload: payload)
+            return
+        }
+
+        // Fail fast on IPv6 UDP when the active uplink has no global IPv6 route.
+        if family == 6 && !hasPhysicalIPv6 {
+            sendICMPUnreachable(family: 6, code: 0, srcAddr: srcAddr, dstAddr: dstAddr, raw: raw, headerLen: headerLen)
+            return
+        }
+
+        // On IPv4-only uplinks, answer AAAA immediately with NOERROR/NODATA so apps
+        // never waste time waiting for unreachable IPv6 addresses.
+        if dstPort == 53, !hasPhysicalIPv6, DNSMessage.queryType(for: payload) == 28,
+           let nodata = DNSMessage.emptyNoDataResponse(for: payload) {
+            let packet = buildUDPPacket(
+                family: family,
+                srcAddr: dstAddr,
+                srcPort: 53,
+                dstAddr: srcAddr,
+                dstPort: srcPort,
+                payload: nodata
+            )
+            writePacket(packet, family: family)
             return
         }
 
@@ -1590,7 +1716,12 @@ final class FullTunnelEngine: @unchecked Sendable {
             let n = Darwin.recv(flow.outboundFD, &buffer, buffer.count, 0)
             if n > 0 {
                 flow.lastActivity = Date()
-                let payload = Data(buffer[0..<n])
+                var payload = Data(buffer[0..<n])
+                // Zero ordinary and negative SOA TTLs on DNS replies so cached records
+                // from one network can never poison lookups after switching networks.
+                if flow.dstPort == 53, let rewritten = DNSMessage.zeroTTLs(in: payload) {
+                    payload = rewritten
+                }
                 let packet = buildUDPPacket(
                     family: flow.family,
                     srcAddr: flow.dstAddr,
@@ -1614,6 +1745,156 @@ final class FullTunnelEngine: @unchecked Sendable {
         }
     }
 
+    private func isVirtualDNS(family: UInt8, addr: [UInt8]) -> Bool {
+        family == 4 && addr.count == 4 && addr[0] == 198 && addr[1] == 18 && addr[2] == 0 && addr[3] >= 53 && addr[3] <= 253
+    }
+
+    private func sendDNSResponse(family: UInt8, srcAddr: [UInt8], srcPort: UInt16, dstAddr: [UInt8], dstPort: UInt16, payload: Data) {
+        let packet = buildUDPPacket(
+            family: family,
+            srcAddr: dstAddr,
+            srcPort: dstPort,
+            dstAddr: srcAddr,
+            dstPort: srcPort,
+            payload: payload
+        )
+        writePacket(packet, family: family)
+    }
+
+    private func sendDNSServFail(family: UInt8, srcAddr: [UInt8], srcPort: UInt16, dstAddr: [UInt8], dstPort: UInt16, query: Data) {
+        if let resp = DNSMessage.replyHeader(for: query) {
+            sendDNSResponse(family: family, srcAddr: srcAddr, srcPort: srcPort, dstAddr: dstAddr, dstPort: dstPort, payload: resp)
+        }
+    }
+
+    private func startSystemDNSQuery(family: UInt8, srcAddr: [UInt8], srcPort: UInt16, dstAddr: [UInt8], dstPort: UInt16, payload: Data) {
+        guard let q = DNSMessage.parseQuestion(for: payload) else {
+            sendDNSServFail(family: family, srcAddr: srcAddr, srcPort: srcPort, dstAddr: dstAddr, dstPort: dstPort, query: payload)
+            return
+        }
+        // Immediately suppress AAAA on IPv4-only uplinks and HTTPS/SVCB queries (type 65).
+        if (q.type == 28 && !hasPhysicalIPv6) || q.type == 65 {
+            if let nodata = DNSMessage.emptyNoDataResponse(for: payload) {
+                sendDNSResponse(family: family, srcAddr: srcAddr, srcPort: srcPort, dstAddr: dstAddr, dstPort: dstPort, payload: nodata)
+            }
+            return
+        }
+        let ifIdx = activeInterfaceIndex != 0 ? activeInterfaceIndex : currentNetworkState().interfaceIndex
+        // Never pass interfaceIndex 0 (any), which would route the query back into utun.
+        guard ifIdx != 0, dnsQueries.count < maxDNSQueries else {
+            sendDNSServFail(family: family, srcAddr: srcAddr, srcPort: srcPort, dstAddr: dstAddr, dstPort: dstPort, query: payload)
+            return
+        }
+
+        let query = SystemDNSQuery(
+            engine: self,
+            family: family,
+            srcAddr: srcAddr,
+            srcPort: srcPort,
+            dstAddr: dstAddr,
+            dstPort: dstPort,
+            queryData: payload,
+            qtype: q.type
+        )
+        var sdRef: DNSServiceRef?
+        let queryName = q.name.isEmpty ? "." : q.name
+        let err = DNSServiceQueryRecord(
+            &sdRef,
+            DNSServiceFlags(kDNSServiceFlagsTimeout),
+            ifIdx,
+            queryName,
+            q.type,
+            q.qclass,
+            Self.dnsServiceCallback,
+            Unmanaged.passUnretained(query).toOpaque()
+        )
+        guard err == kDNSServiceErr_NoError, let ref = sdRef else {
+            sendDNSServFail(family: family, srcAddr: srcAddr, srcPort: srcPort, dstAddr: dstAddr, dstPort: dstPort, query: payload)
+            return
+        }
+        query.sdRef = ref
+        dnsQueries[ObjectIdentifier(query)] = query
+        let qErr = DNSServiceSetDispatchQueue(ref, queue)
+        guard qErr == kDNSServiceErr_NoError else {
+            finishSystemDNSQuery(query, errorCode: qErr)
+            return
+        }
+        let work = DispatchWorkItem { [weak self, weak query] in
+            guard let self, let query else { return }
+            self.finishSystemDNSQuery(query, errorCode: DNSServiceErrorType(kDNSServiceErr_Timeout), timedOut: true)
+        }
+        query.timeoutWork = work
+        queue.asyncAfter(deadline: .now() + .seconds(4), execute: work)
+    }
+
+    private static let dnsServiceCallback: DNSServiceQueryRecordReply = { _, flags, _, errorCode, _, rrtype, rrclass, rdlen, rdata, _, context in
+        guard let context else { return }
+        let query = Unmanaged<SystemDNSQuery>.fromOpaque(context).takeUnretainedValue()
+        guard !query.finished, let engine = query.engine else { return }
+        if errorCode == kDNSServiceErr_NoError {
+            if (flags & UInt32(kDNSServiceFlagsAdd)) != 0, rdlen > 0, let rdata {
+                if !(rrtype == 28 && !engine.hasPhysicalIPv6) {
+                    query.answers.append(DNSMessage.AnswerRecord(
+                        type: rrtype,
+                        rclass: rrclass,
+                        rdata: Data(bytes: rdata, count: Int(rdlen))
+                    ))
+                }
+            }
+            if (flags & UInt32(kDNSServiceFlagsMoreComing)) == 0 {
+                engine.finishSystemDNSQuery(query, errorCode: DNSServiceErrorType(kDNSServiceErr_NoError))
+            }
+        } else {
+            engine.finishSystemDNSQuery(query, errorCode: errorCode)
+        }
+    }
+
+    private func finishSystemDNSQuery(_ query: SystemDNSQuery, errorCode: DNSServiceErrorType, timedOut: Bool = false) {
+        guard !query.finished else { return }
+        query.finished = true
+        query.timeoutWork?.cancel()
+        query.timeoutWork = nil
+        if let ref = query.sdRef {
+            query.sdRef = nil
+            DNSServiceRefDeallocate(ref)
+        }
+        dnsQueries.removeValue(forKey: ObjectIdentifier(query))
+
+        let rcode: UInt8
+        if !query.answers.isEmpty {
+            rcode = 0
+        } else if errorCode == kDNSServiceErr_NoSuchRecord {
+            rcode = query.qtype == 1 ? 3 : 0
+        } else if timedOut || errorCode != kDNSServiceErr_NoError {
+            rcode = 2
+        } else {
+            rcode = 0
+        }
+        if let resp = DNSMessage.buildResponse(for: query.queryData, rcode: rcode, answers: query.answers) {
+            sendDNSResponse(
+                family: query.family,
+                srcAddr: query.srcAddr,
+                srcPort: query.srcPort,
+                dstAddr: query.dstAddr,
+                dstPort: query.dstPort,
+                payload: resp
+            )
+        }
+    }
+
+    private func cancelAllDNSQueries() {
+        for query in Array(dnsQueries.values) {
+            query.finished = true
+            query.timeoutWork?.cancel()
+            query.timeoutWork = nil
+            if let ref = query.sdRef {
+                query.sdRef = nil
+                DNSServiceRefDeallocate(ref)
+            }
+        }
+        dnsQueries.removeAll()
+    }
+
     private func closeUDPFlow(_ flow: UDPFlow) {
         guard !flow.closed else { return }
         flow.closed = true
@@ -1625,94 +1906,6 @@ final class FullTunnelEngine: @unchecked Sendable {
         if flow.outboundFD >= 0 {
             Darwin.close(flow.outboundFD)
             flow.outboundFD = -1
-        }
-    }
-
-    // MARK: Virtual DNS Resolver
-
-    private func resetDNS() {
-        resolver?.invalidate()
-        resolver = nil
-        dnsQueries.removeAll()
-    }
-
-    private func resolveDNS(_ query: DNSQuery, deliver: @escaping (Data?) -> Void) {
-        let epoch = networkEpoch
-        if resolver == nil { resolver = SecureResolver() }
-        query.cancel = resolver?.resolve(query.payload) { [weak self, weak query] answer in
-            self?.queue.async { [weak self, weak query] in
-                guard let self, let query, self.networkEpoch == epoch else { return }
-                // A short address change may fall between maintenance ticks.
-                // Release the exact pending operation even when its reply is stale.
-                guard self.isCurrentNetwork, !self.policy.killSwitchEngaged else {
-                    deliver(nil)
-                    return
-                }
-                deliver(answer ?? DNSMessage.replyHeader(for: query.payload))
-            }
-        }
-    }
-
-    private func startDNSQuery(server: [UInt8], family: UInt8, srcAddr: [UInt8], srcPort: UInt16, payload: Data) {
-        guard isCurrentNetwork, DNSMessage.replyHeader(for: payload) != nil else { return }
-        let dnsID = readBE16(Array(payload.prefix(2)), 0)
-        let key = "\(server[3])-\(family)-\(addressString(family: family, bytes: srcAddr))-\(srcPort)-\(dnsID)"
-        if let previous = dnsQueries[key] {
-            if previous.payload == payload { return }
-            previous.cancel?()
-        } else if dnsQueries.count >= 128 {
-            sendDNSFailure(server: server, family: family, srcAddr: srcAddr, srcPort: srcPort, query: payload)
-            return
-        }
-        let query = DNSQuery(payload)
-        dnsQueries[key] = query
-        resolveDNS(query) { [weak self, weak query] answer in
-            guard let self, let query, self.dnsQueries[key] === query else { return }
-            self.dnsQueries.removeValue(forKey: key)
-            guard let answer else { return }
-            // A truncated reply asks the stub to retry over our TCP listener.
-            let reply = answer.count <= DNSMessage.udpLimit(payload)
-                ? answer : DNSMessage.replyHeader(for: payload, truncated: true)
-            guard let reply else { return }
-            let packet = self.buildUDPPacket(family: family, srcAddr: server,
-                srcPort: 53, dstAddr: srcAddr, dstPort: srcPort, payload: reply)
-            self.writePacket(packet, family: family)
-        }
-    }
-
-    // TCP DNS frames may be split across segments or pipelined on one connection.
-    private func receiveTCPDNS(_ flow: TCPFlow, _ data: Data) {
-        flow.pendingWrite.append(data)
-        while flow.pendingWrite.count >= 2 {
-            let size = Int(readBE16(Array(flow.pendingWrite.prefix(2)), 0))
-            guard size >= 12, size <= 16384, flow.dnsRequests.count < 16,
-                  flow.pendingRead.count < 262144, isCurrentNetwork else {
-                blockFlow(flow, reason: "dns-limits")
-                return
-            }
-            guard flow.pendingWrite.count >= size + 2 else { return }
-            let payload = Data(flow.pendingWrite.dropFirst(2).prefix(size))
-            flow.pendingWrite.removeFirst(2 + size)
-            let id = readBE16(Array(payload.prefix(2)), 0)
-            guard DNSMessage.replyHeader(for: payload) != nil, flow.dnsRequests[id] == nil else {
-                blockFlow(flow, reason: "invalid-dns")
-                return
-            }
-            let query = DNSQuery(payload)
-            flow.dnsRequests[id] = query
-            resolveDNS(query) { [weak self, weak flow, weak query] answer in
-                guard let self, let flow, let query, !flow.closed,
-                      flow.dnsRequests[id] === query else { return }
-                flow.dnsRequests.removeValue(forKey: id)
-                guard let answer, answer.count <= 65535 else {
-                    self.blockFlow(flow, reason: "dns-path-changed")
-                    return
-                }
-                appendBE16(&flow.pendingRead, UInt16(answer.count))
-                flow.pendingRead.append(answer)
-                if flow.clientFinReceived && flow.dnsRequests.isEmpty { flow.upstreamEOF = true }
-                self.flushPendingRead(flow)
-            }
         }
     }
 
@@ -1746,7 +1939,6 @@ final class FullTunnelEngine: @unchecked Sendable {
             if excludingAllowlisted && flow.dstPort == 53 { continue }
             closeUDPFlow(flow)
         }
-        if !excludingAllowlisted { resetDNS() }
     }
 
     // MARK: Periodic Maintenance
@@ -1771,6 +1963,10 @@ final class FullTunnelEngine: @unchecked Sendable {
                 flow.retryInterval = min(flow.retryInterval * 2, 4.0)
             }
 
+            if flow.outboundConnecting, let started = flow.connectStartedAt, now.timeIntervalSince(started) > 5 {
+                outboundDidFail(flow)
+                continue
+            }
             if flow.isSynReceived, now.timeIntervalSince(flow.lastActivity) > 15 {
                 closeTCPFlow(flow, sendRST: false)
             } else if flow.finSent, flow.clientFinReceived, now.timeIntervalSince(flow.lastActivity) > 30 {

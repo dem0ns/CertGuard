@@ -7,21 +7,16 @@ import os.log
 /// Every IPv4/IPv6 packet on the device is routed into the tunnel and processed by
 /// FullTunnelEngine: TCP is transparently proxied in userspace and inspected at the
 /// TLS ClientHello SNI stage (certificate chains verified against the exact destination IP,
-/// bypassing libboringssl); UDP is NAT-relayed with QUIC/443 dropped so HTTPS falls back to
-/// inspectable TCP; DNS is resolved through a virtual resolver.
+/// bypassing libboringssl); UDP is NAT-relayed with QUIC/443 rejected with ICMP so HTTPS
+/// falls back to inspectable TCP; DNS follows the active network's system resolver with
+/// reply TTLs rewritten to zero so answers never leak across network switches.
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private let logger = Logger(subsystem: CertGuardConstants.tunnelBundleID, category: "Tunnel")
+    private let settingsQueue = DispatchQueue(label: "fun.suse.certguard.tunnel.settings")
+    private var dnsOctet: UInt8 = 53
     private var engine: FullTunnelEngine?
 
-    // Serialize settings updates. Never clear the routes between resolvers,
-    // and coalesce successive handovers while an update is in flight.
-    private let settingsQueue = DispatchQueue(label: "fun.suse.certguard.dns-settings")
-    private var resolverIndex = 53
-    private var updating = false
-    private var pending = false
-    private var activeSession: UUID?
-
-    private static func makeSettings(index: Int) -> NEPacketTunnelNetworkSettings {
+    private static func makeSettings(dnsOctet: UInt8) -> NEPacketTunnelNetworkSettings {
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "198.18.0.1")
 
         let ipv4 = NEIPv4Settings(addresses: ["198.18.0.2"], subnetMasks: ["255.255.0.0"])
@@ -42,53 +37,37 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         ]
         settings.ipv6Settings = ipv6
 
-        // Virtual in-tunnel DNS server; FullTunnelEngine relays queries to upstream resolvers.
-        settings.dnsSettings = NEDNSSettings(servers: ["198.18.0.\(index)"])
+        // Point the full-tunnel default resolver at a rotating virtual IP so iOS mDNSResponder
+        // sends unscoped queries into the tunnel while physical-interface DNSServiceQueryRecord
+        // calls bypass utun and use the active network's native system DNS.
+        // Leave matchDomains nil so interface-scoped queries are not forced back into utun.
+        let dns = NEDNSSettings(servers: ["198.18.0.\(dnsOctet)"])
+        dns.matchDomains = nil
+        settings.dnsSettings = dns
         settings.mtu = 1500
 
         return settings
     }
 
-    private func rotateDNS(_ session: UUID) {
-        settingsQueue.async {
-            guard self.activeSession == session else { return }
-            if self.updating { self.pending = true; return }
-            self.updating = true
-            let next = self.resolverIndex == 253 ? 53 : self.resolverIndex + 1
-            self.setTunnelNetworkSettings(Self.makeSettings(index: next)) { error in
-                self.settingsQueue.async {
-                    guard self.activeSession == session else { return }
-                    self.updating = false
-                    if let error {
-                        self.logger.error("DNS settings update failed: \(error.localizedDescription)")
-                    } else {
-                        self.resolverIndex = next
-                    }
-                    if self.pending {
-                        self.pending = false
-                        self.rotateDNS(session)
-                    }
-                }
-            }
+    private func rotateDNS() {
+        settingsQueue.async { [weak self] in
+            guard let self, self.engine != nil else { return }
+            self.dnsOctet = self.dnsOctet >= 253 ? 53 : (self.dnsOctet + 1)
+            let settings = Self.makeSettings(dnsOctet: self.dnsOctet)
+            self.setTunnelNetworkSettings(settings) { _ in }
         }
     }
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         logger.info("Starting CertGuard full tunnel...")
 
-        let session = UUID()
-        settingsQueue.sync {
-            activeSession = session
-            resolverIndex = 53
-            updating = false
-            pending = false
-        }
         let engine = FullTunnelEngine(packetFlow: packetFlow) { [weak self] in
-            self?.rotateDNS(session)
+            self?.rotateDNS()
         }
         self.engine = engine
+        settingsQueue.sync { self.dnsOctet = 53 }
 
-        let settings = Self.makeSettings(index: 53)
+        let settings = Self.makeSettings(dnsOctet: 53)
 
         setTunnelNetworkSettings(settings) { [weak self] error in
             if let error {
@@ -113,7 +92,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
         logger.info("Stopping CertGuard full tunnel (reason: \(reason.rawValue))")
-        settingsQueue.sync { activeSession = nil }
         let engine = self.engine
         self.engine = nil
         let finish = {

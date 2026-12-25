@@ -88,6 +88,23 @@ final class CertGuardViewModel: ObservableObject {
             }) {
                 self.manager = existing
                 self.vpnStatus = existing.connection.status
+                // Migrate legacy includeAllNetworks / enforceRoutes profiles when disconnected
+                // so upgraded users do not hit the iOS NECP / PPQ network deadlock.
+                if existing.connection.status == .disconnected,
+                   let proto = existing.protocolConfiguration as? NETunnelProviderProtocol,
+                   proto.includeAllNetworks
+                    || !proto.excludeAPNs
+                    || !proto.excludeCellularServices
+                    || proto.excludeLocalNetworks
+                    || proto.enforceRoutes {
+                    proto.includeAllNetworks = false
+                    proto.excludeAPNs = true
+                    proto.excludeCellularServices = true
+                    proto.excludeLocalNetworks = false
+                    proto.enforceRoutes = false
+                    existing.protocolConfiguration = proto
+                    try? await existing.saveToPreferences()
+                }
             } else {
                 self.manager = nil
                 self.vpnStatus = .disconnected
@@ -131,14 +148,15 @@ final class CertGuardViewModel: ObservableObject {
                 let proto = NETunnelProviderProtocol()
                 proto.providerBundleIdentifier = CertGuardConstants.tunnelBundleID
                 proto.serverAddress = "CertGuard Local Shield"
-                // Full-network tunnel: capture everything (including APNs, cellular services
-                // and local-network destinations such as the LAN MITM host) and keep routes
-                // enforced while iOS re-establishes the tunnel on a network switch.
-                proto.includeAllNetworks = true
-                proto.excludeAPNs = false
-                proto.excludeCellularServices = false
+                // Avoid includeAllNetworks + enforceRoutes: if the tunnel cannot start (e.g.
+                // crash, app update, or PPQ verification), kernel NECP policies deadlock all
+                // device traffic (including ppq.apple.com) and can persist even after uninstall
+                // on iOS 27. Default routes in PacketTunnelProvider still capture app and LAN traffic.
+                proto.includeAllNetworks = false
+                proto.excludeAPNs = true
+                proto.excludeCellularServices = true
                 proto.excludeLocalNetworks = false
-                proto.enforceRoutes = true
+                proto.enforceRoutes = false
                 created.protocolConfiguration = proto
                 created.localizedDescription = CertGuardConstants.tunnelLocalizedDescription
                 created.isEnabled = true
@@ -157,16 +175,16 @@ final class CertGuardViewModel: ObservableObject {
                 || !mgr.isOnDemandEnabled
                 || (mgr.onDemandRules?.isEmpty ?? true)
             if let proto = mgr.protocolConfiguration as? NETunnelProviderProtocol {
-                if !proto.includeAllNetworks
-                    || proto.excludeAPNs
-                    || proto.excludeCellularServices
+                if proto.includeAllNetworks
+                    || !proto.excludeAPNs
+                    || !proto.excludeCellularServices
                     || proto.excludeLocalNetworks
-                    || !proto.enforceRoutes {
-                    proto.includeAllNetworks = true
-                    proto.excludeAPNs = false
-                    proto.excludeCellularServices = false
+                    || proto.enforceRoutes {
+                    proto.includeAllNetworks = false
+                    proto.excludeAPNs = true
+                    proto.excludeCellularServices = true
                     proto.excludeLocalNetworks = false
-                    proto.enforceRoutes = true
+                    proto.enforceRoutes = false
                     mgr.protocolConfiguration = proto
                     needsSave = true
                 }

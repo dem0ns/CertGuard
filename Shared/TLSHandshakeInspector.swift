@@ -128,13 +128,14 @@ enum TLSHandshakeInspector {
     // MARK: - Active Raw Probe (TLS 1.3 + TLS 1.2)
 
     static func probeRawCertificates(host: String, port: UInt16 = 443, timeoutSeconds: Int = 5, connectHost: String? = nil) -> RawTLSProbeResult {
-        let first = probeOnce(host: host, port: port, timeoutSeconds: timeoutSeconds, connectHost: connectHost, forceTLS12: false)
+        let perAttemptTimeout = timeoutSeconds >= 4 ? min(timeoutSeconds, 3) : max(1, timeoutSeconds)
+        let first = probeOnce(host: host, port: port, timeoutSeconds: perAttemptTimeout, connectHost: connectHost, forceTLS12: false)
         if !first.rawCertificates.isEmpty || first.error == nil {
             return first
         }
         // Fallback: some servers/middleboxes stall or abort our TLS 1.3 handshake; retry with a
         // plaintext TLS 1.2 Certificate message so inspection still completes without false blocks.
-        let fallback = probeOnce(host: host, port: port, timeoutSeconds: timeoutSeconds, connectHost: connectHost, forceTLS12: true)
+        let fallback = probeOnce(host: host, port: port, timeoutSeconds: perAttemptTimeout, connectHost: connectHost, forceTLS12: true)
         if !fallback.rawCertificates.isEmpty {
             return fallback
         }
@@ -571,7 +572,7 @@ enum TLSHandshakeInspector {
         body.append(32)
         body.append(contentsOf: sessID)
 
-        // Cipher suites: TLS 1.3 + modern TLS 1.2 fallback
+        // Cipher suites: TLS 1.3 + modern TLS 1.2 AEAD + legacy TLS 1.2 RSA/CBC fallback
         let suites: [UInt16] = [
             0x1301, // TLS_AES_128_GCM_SHA256
             0x1302, // TLS_AES_256_GCM_SHA384
@@ -581,7 +582,15 @@ enum TLSHandshakeInspector {
             0xC030, // TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
             0xC02C, // TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
             0xCCA8, // TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256
-            0xCCA9  // TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256
+            0xCCA9, // TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256
+            0xC013, // TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA
+            0xC014, // TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA
+            0xC027, // TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256
+            0xC028, // TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384
+            0x009C, // TLS_RSA_WITH_AES_128_GCM_SHA256
+            0x009D, // TLS_RSA_WITH_AES_256_GCM_SHA384
+            0x002F, // TLS_RSA_WITH_AES_128_CBC_SHA
+            0x0035  // TLS_RSA_WITH_AES_256_CBC_SHA
         ]
         appendUInt16(&body, UInt16(suites.count * 2))
         for s in suites { appendUInt16(&body, s) }
